@@ -75,13 +75,36 @@
   S.cmd = commandeVide();
 
   /* ---------------- Calculs ---------------- */
+  const PAS_PERMIS = [10, 15, 20, 30, 60];
+  function pasCreneaux() { const n = Number(S.donnees && S.donnees.reglages.pas_creneaux); return PAS_PERMIS.indexOf(n) >= 0 ? n : 15; }
+  const hhmm = (t) => pad(Math.floor(t / 60)) + ':' + pad(t % 60);
+  /** Créneaux du jour selon la fréquence réglée : matin 10h → avant 14h, après-midi 16h → 20h. */
   function creneaux() {
-    const out = [];
-    const ajout = (a, b) => { for (let t = a; t <= b; t += 15) out.push(pad(Math.floor(t / 60)) + ':' + pad(t % 60)); };
-    ajout(600, 825); ajout(960, 1200);
+    const p = pasCreneaux(), out = [];
+    for (let t = 600; t < 840; t += p) out.push(hhmm(t));
+    for (let t = 960; t <= 1200; t += p) out.push(hhmm(t));
+    // une réservation prise avant un changement de fréquence garde son heure
+    const h = S.cmd && S.cmd.heure;
+    if (h && out.indexOf(h) < 0) { out.push(h); out.sort(); }
     return out;
   }
-  const CRENEAUX = creneaux();
+  function plagesPour(pas) {
+    const p = PAS_PERMIS.indexOf(Number(pas)) >= 0 ? Number(pas) : 15;
+    const lib = (t) => Math.floor(t / 60) + 'h' + (t % 60 ? pad(t % 60) : '');
+    return { matin: '10h – ' + lib(600 + Math.floor(239 / p) * p), aprem: '16h – ' + lib(960 + Math.floor(240 / p) * p) };
+  }
+  function plages() { return plagesPour(pasCreneaux()); }
+  /** Créneau chargé : vibration une fois, et le bandeau d'alerte est amené à l'écran. */
+  function signalerConflit() {
+    const c = S.cmd, E = etat();
+    if (!E.conflit) return;
+    const cle = c.date + ' ' + c.heure;
+    if (c.alerteVue === cle) return;
+    c.alerteVue = cle;
+    if (navigator.vibrate) { try { navigator.vibrate([60, 50, 60]); } catch (er) { /* ignoré */ } }
+    const b = $('#bandeau-conflit');
+    if (b) { b.classList.remove('secoue'); void b.offsetWidth; b.classList.add('secoue'); }
+  }
   function ouvert(dateIso, demi) {
     const R = S.donnees.reglages;
     if ((R.fermetures || []).indexOf(dateIso) >= 0) return false;
@@ -89,7 +112,13 @@
     return demi == null ? !!(o[0] || o[1]) : !!o[demi];
   }
   function famille(id) { return S.donnees.familles.find((f) => f.id === id); }
-  function pluriel(q, u) { return q > 1 && u !== 'pers.' && u.indexOf(' ') < 0 && !/s$/.test(u) ? 's' : ''; }
+  /** Unité accordée : « 2 plats entiers », « 3 demies », « 1 carton de 6 », « 12 pers. » */
+  function uniteAff(q, u) {
+    u = String(u || '');
+    if (Number(q) <= 1 || u === 'pers.') return u;
+    let fini = false;
+    return u.split(' ').map((m) => { if (m === 'de' || m === 'd’' || /^\d/.test(m)) fini = true; return fini || /[sxz.]$/.test(m) ? m : m + 's'; }).join(' ');
+  }
 
   function compteDe(v) {
     const c = S.cmd;
@@ -122,7 +151,7 @@
   /* ---------------- Rendu : rail ---------------- */
   function rendreRail() {
     const e = S.donnees ? S.donnees.employes.find((x) => x.nom === S.employe) : null;
-    $('#rail').innerHTML = '<div class="logo"><b>IB</b><span>Il Banco<br>by Salute!</span></div>' +
+    $('#rail').innerHTML = '<div class="logo"><img src="icons/icon-192.png" alt="" width="56" height="56"><span>Il Banco<br>by Salute!</span></div>' +
       NAV.map((n) => '<button class="nav' + (S.vue === n[0] ? ' actif' : '') + '" data-a="nav" data-v="' + n[0] + '">' + SVG(ICONES[n[0]]) + n[1] + '</button>').join('') +
       '<div class="espace"></div>' +
       (e ? '<button class="moi" data-a="changer-employe" aria-label="Changer d’employé"><span class="avatar" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span>' + esc(e.nom) + '</button>' : '');
@@ -214,17 +243,27 @@
     return h;
   }
   function rendreColClient() { const el = $('#col-client'); if (el) el.innerHTML = htmlColClient(); else rendreTravail(); }
+  function rendreSuggestions() { const el = $('#sugg'); if (el) el.innerHTML = htmlSuggestions(); }
   function htmlColClient() {
     const c = S.cmd, t = chiffres(c.tel);
-    const titre = t.length < 2 ? 'Tapez le numéro : les clients connus apparaissent' : (c.recherche ? 'Recherche…' : (c.suggestions.length ? 'Clients connus — touchez pour choisir' : 'Numéro inconnu : nouveau client'));
-    let h = '<div class="etiquette">Téléphone</div><div class="affichage">' + (t ? parDeux(t) : '06 __ __ __ __') + '</div>' +
-      '<div class="etiquette">' + titre + '</div>' +
-      c.suggestions.map((s, i) => '<button class="suggestion' + (c.client && c.client.id === s.id ? ' on' : '') + '" data-a="choisir-client" data-v="' + i + '"><b>' + esc(s.nom) + '</b><span>' + esc(s.telephone) + ' · ' + s.nb + ' réservation' + (s.nb > 1 ? 's' : '') + '</span></button>').join('');
+    let h = '<div class="etiquette">Téléphone</div><div class="affichage">' + (t ? parDeux(t) : '06 __ __ __ __') + '</div>';
     if (!c.client) {
-      h += '<label for="nom" class="etiquette">Nom du client (clavier ou dictée) — obligatoire</label>' +
-        '<input id="nom" class="champ" autocomplete="off" placeholder="Nom du client" value="' + esc(c.nom) + '">';
+      h += '<label for="nom" class="etiquette">Nom du client : tapez-le pour retrouver un client connu, ou pour en créer un nouveau</label>' +
+        '<input id="nom" class="champ" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Nom (ex. Dupont)" value="' + esc(c.nom) + '">';
     }
-    return h;
+    return h + '<div id="sugg" class="col">' + htmlSuggestions() + '</div>';
+  }
+  function htmlSuggestions() {
+    const c = S.cmd, t = chiffres(c.tel), n = (c.nom || '').trim();
+    let titre;
+    if (c.client) titre = 'Client choisi · touchez C sur le clavier pour changer';
+    else if (c.recherche) titre = 'Recherche…';
+    else if (c.suggestions.length) titre = 'Clients trouvés · touchez pour choisir';
+    else if (c.modeRecherche === 'tel' && t.length >= 2) titre = t.length === 10 ? 'Numéro inconnu : nouveau client, tapez son nom' : 'Aucun client avec ce début de numéro';
+    else if (c.modeRecherche === 'nom' && n.length >= 2) titre = 'Aucun client à ce nom : nouveau client, tapez son numéro';
+    else titre = 'Tapez le numéro ou le nom : les clients connus apparaissent';
+    const liste = c.client ? [c.client] : c.suggestions;
+    return '<div class="etiquette">' + titre + '</div>' + liste.map((s, i) => '<button class="suggestion' + (c.client && c.client.id === s.id ? ' on' : '') + '" data-a="choisir-client" data-v="' + i + '"' + (c.client ? ' disabled' : '') + '><b>' + esc(s.nom) + '</b><span>' + esc(s.telephone) + ' · ' + (s.nb || 0) + ' réservation' + (s.nb > 1 ? 's' : '') + '</span></button>').join('');
   }
 
   function htmlRetrait() {
@@ -254,15 +293,16 @@
       }).join('') + '</div>';
     };
     h += '<div class="ligne-flex"><span class="etiquette" style="flex:1">Le chiffre = réservations déjà prévues sur le créneau</span>' + (charge ? '<span class="etiquette">Vérification…</span>' : '') + '</div>';
-    h += bloc('Matin · 10h – 13h45', CRENEAUX.filter((v) => v < '14:00'), 0);
-    h += bloc('Après-midi · 16h – 20h', CRENEAUX.filter((v) => v >= '14:00'), 1);
+    const CR = creneaux(), PL = plages();
+    h += bloc('Matin · ' + PL.matin, CR.filter((v) => v < '14:00'), 0);
+    h += bloc('Après-midi · ' + PL.aprem, CR.filter((v) => v >= '14:00'), 1);
     const E = etat();
     if (E.conflit) {
       const versMin = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
       const cible = versMin(c.heure);
-      const alts = CRENEAUX.filter((v) => ouvert(c.date, v < '14:00' ? 0 : 1) && compteDe(v) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
+      const alts = CR.filter((v) => ouvert(c.date, v < '14:00' ? 0 : 1) && compteDe(v) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
         .sort((a, b) => Math.abs(versMin(a) - cible) - Math.abs(versMin(b) - cible)).slice(0, 3).sort();
-      h += '<div class="bandeau" role="alert"><div class="titre ligne-flex">' + SVG(ICONES.alerte, 22) + 'Déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + ' ce jour-là</div>' +
+      h += '<div class="bandeau colle" id="bandeau-conflit" role="alert"><div class="titre ligne-flex">' + SVG(ICONES.alerte, 22) + 'Déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + ' ce jour-là</div>' +
         '<div class="ligne-flex"><span class="etiquette" style="color:var(--ambre)">Proposer :</span>' +
         alts.map((v) => '<button class="alt" data-a="heure" data-v="' + v + '">' + hLabel(v) + ' <span style="font-weight:500;font-size:13px">· ' + (compteDe(v) ? compteDe(v) + ' rés.' : 'libre') + '</span></button>').join('') +
         '<span style="flex:1"></span><button class="lien" data-a="garder">Garder ' + hLabel(c.heure) + '</button></div></div>';
@@ -300,7 +340,8 @@
     const pret = E.manque.length === 0 && !c.envoi;
     const haut = '<h2>Récapitulatif</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '') +
       '<br><span>Retrait · </span><strong>' + esc(retrait) + '</strong></div>' +
-      '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(l.unite) + pluriel(l.quantite, l.unite) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
+      (E.conflit ? '<button class="alerte-recap" data-a="voir-conflit">' + SVG(ICONES.alerte, 20) + '<span><b>Créneau chargé</b> · déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + '. Toucher pour voir les autres heures.</span></button>' : '') +
+      '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
         '<button class="corbeille" data-a="retirer" data-v="' + l.id + '" aria-label="Retirer la ligne">' + SVG(ICONES.corbeille, 22) + '</button></div>').join('') : '<div class="etiquette">Panier vide</div>') + '</div>';
     const bas = '<div class="manque" id="manque">' + (E.manque.length ? 'À compléter : ' + E.manque.join(', ') : '') + '</div>' +
       '<button class="enregistrer' + (pret ? ' pret' : '') + '" id="enregistrer" data-a="enregistrer">' + (c.envoi ? 'Enregistrement…' : (c.editId ? 'Enregistrer les modifications' : 'Enregistrer la réservation')) + '</button>';
@@ -406,7 +447,7 @@
 
   /* ---------------- Étape 2 : Production ---------------- */
   function qteTexte(unites) {
-    return Object.keys(unites).map((u) => unites[u] + ' ' + u + pluriel(unites[u], u)).join(' + ');
+    return Object.keys(unites).map((u) => unites[u] + ' ' + uniteAff(unites[u], u)).join(' + ');
   }
   async function chargerProd() {
     const P = S.prod; if (!P.date) P.date = decale(0);
@@ -513,7 +554,7 @@
       '<div class="tuiles"><div><b>' + item.r + '</b><span>réservations</span></div><div><b>' + (item.ac + item.ab) + '</b><span>annulations, dont ' + item.ac + ' à sa demande</span></div>' +
       '<div><b>' + F.personnes + '</b><span>personnes (plateaux)</span></div><div><b class="petit">' + dateCourte(item.derniere) + '</b><span>dernière réservation</span></div></div>' +
       '<div class="etiquette">Produits réservés (total, hors annulations)</div><div class="tab">' + (F.produits.length ? F.produits.map((p) =>
-        '<div class="tab-l"><span>' + esc(p.type) + '<small> · ' + esc(p.famille) + '</small></span><small>' + p.fois + ' fois</small><b>' + p.quantite + ' ' + esc(p.unite) + pluriel(p.quantite, p.unite) + '</b></div>').join('') : '<div class="etiquette" style="font-weight:500">Aucun produit pour l’instant.</div>') + '</div>' +
+        '<div class="tab-l"><span>' + esc(p.type) + '<small> · ' + esc(p.famille) + '</small></span><small>' + p.fois + ' fois</small><b>' + p.quantite + ' ' + esc(uniteAff(p.quantite, p.unite)) + '</b></div>').join('') : '<div class="etiquette" style="font-weight:500">Aucun produit pour l’instant.</div>') + '</div>' +
       '<div class="etiquette">Historique</div><div class="tab">' + (F.historique.length ? F.historique.map((h) =>
         '<div class="tab-l"><span class="hd">' + dateCourte(h.date) + '</span><span>' + esc(h.resume) + '</span><span class="statut mini ' + (ST[h.statut] || 'st-r') + '">' + esc(h.statut) + '</span></div>').join('') : '<div class="etiquette" style="font-weight:500">Aucune réservation.</div>') + '</div>' +
       '<div class="ligne-flex" style="margin-top:auto;padding-top:6px"><button class="btn" style="flex:1" data-a="cli-modifier">Modifier la fiche</button><button class="btn doux-danger" style="flex:1" data-a="cli-effacer">Effacer le client</button></div>';
@@ -828,7 +869,7 @@
       if (S.reg.data) S.reg.data[cle] = valeur;
       const RG = S.donnees.reglages;
       if (cle === 'ouverture') RG.ouverture = valeur; if (cle === 'fermetures') RG.fermetures = valeur;
-      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'droits') RG.droits = valeur;
+      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'pas_creneaux') RG.pas_creneaux = valeur; if (cle === 'droits') RG.droits = valeur;
       toast(msg || 'Enregistré');
     } catch (e) { toast('Non enregistré : ' + e.message); chargerReglages(); }
   }
@@ -912,10 +953,13 @@
   function htmlCreneaux() {
     const D = S.reg.data, J = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
     return '<div class="corps"><section class="carte" style="flex:1;min-width:0"><h2>Jours d’ouverture</h2>' +
-      '<div class="ouv tete"><span></span><span>Matin · 10h–13h45</span><span>Après-midi · 16h–20h</span></div>' +
+      '<div class="ouv tete"><span></span><span>Matin · ' + plagesPour(D.pas_creneaux).matin + '</span><span>Après-midi · ' + plagesPour(D.pas_creneaux).aprem + '</span></div>' +
       J.map((j, i) => '<div class="ouv"><span>' + j + '</span>' + [0, 1].map((k) => '<button class="demi' + (D.ouverture[i][k] ? ' on' : '') + '" role="switch" aria-checked="' + !!D.ouverture[i][k] + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (D.ouverture[i][k] ? 'Ouvert' : 'Fermé') + '</button>').join('') + '</div>').join('') +
-      '<div class="etiquette" style="font-weight:500">Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ». Créneaux : tous les 15 minutes.</div></section>' +
-      '<section class="carte" style="width:400px;flex-shrink:0"><h2>Alerte de créneau</h2><div class="etiquette">Alerter quand un créneau a déjà plus de… réservations</div>' +
+      '<div class="etiquette" style="font-weight:500">Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ».</div></section>' +
+      '<section class="carte" style="width:400px;flex-shrink:0"><h2>Fréquence des créneaux</h2><div class="etiquette">Un créneau de retrait toutes les…</div>' +
+      '<div class="grille g5">' + PAS_PERMIS.map((p) => '<button class="puce' + (Number(D.pas_creneaux) === p ? ' on' : '') + '" data-a="reg-pas" data-v="' + p + '" style="min-height:56px;padding:6px 2px"><b>' + (p === 60 ? '1 h' : p + ' min') + '</b></button>').join('') + '</div>' +
+      '<div class="etiquette" style="font-weight:500">Les réservations déjà prises gardent leur heure.</div>' +
+      '<h2 style="margin-top:8px">Alerte de créneau</h2><div class="etiquette">Alerter quand un créneau a déjà plus de… réservations</div>' +
       '<div class="ligne-flex"><button class="pm" data-a="reg-seuil" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.seuil_alerte + '</div><button class="pm" data-a="reg-seuil" data-v="1" aria-label="Plus">+</button></div>' +
       '<h2 style="margin-top:8px">Fermetures exceptionnelles</h2><div class="ligne-flex">' +
       (D.fermetures.length ? D.fermetures.slice().sort().map((d, i) => '<span class="puce-x">' + esc(libelleDate(d)) + '<button data-a="reg-ferm-suppr" data-v="' + esc(d) + '" aria-label="Retirer">' + SVG('<path d="M6 6l12 12M18 6L6 18"/>', 16) + '</button></span>').join('') : '<span class="etiquette" style="font-weight:500">Aucune.</span>') + '</div>' +
@@ -973,6 +1017,7 @@
       case 'reg-test-agenda': try { const r = await api('test.agenda', { code: S.acces.code }); toast('Agenda « ' + r.agenda + ' » : création et suppression d’un événement réussies'); } catch (e) { toast(e.message); } return true;
       case 'reg-test-email': try { const r = await api('test.email', { code: S.acces.code }); toast('E-mail de test envoyé à ' + r.email); } catch (e) { toast(e.message); } return true;
       case 'reg-ouv': { const p = v.split('|').map(Number), o = D.ouverture.map((x) => x.slice()); o[p[0]][p[1]] = o[p[0]][p[1]] ? 0 : 1; D.ouverture = o; rendreRegCorps(); ecrireReglage('ouverture', o, 'Horaires enregistrés'); return true; }
+      case 'reg-pas': { const n = Number(v); D.pas_creneaux = n; rendreRegCorps(); ecrireReglage('pas_creneaux', n, 'Un créneau toutes les ' + (n === 60 ? 'heures' : n + ' minutes')); return true; }
       case 'reg-seuil': { const n = Math.max(1, D.seuil_alerte + Number(v)); D.seuil_alerte = n; rendreRegCorps(); ecrireReglage('seuil_alerte', n, 'Alerte au-delà de ' + n + ' réservations'); return true; }
       case 'reg-effac': { const n = Math.min(60, Math.max(3, D.effacement_clients_mois + Number(v))); D.effacement_clients_mois = n; rendreRegCorps(); ecrireReglage('effacement_clients_mois', n, 'Effacement après ' + n + ' mois'); return true; }
       case 'reg-ferm-ajout': { const d = $('#reg-ferm').value; if (!d || D.fermetures.indexOf(d) >= 0) return true; D.fermetures = D.fermetures.concat([d]); rendreRegCorps(); ecrireReglage('fermetures', D.fermetures, 'Fermeture ajoutée'); return true; }
@@ -996,20 +1041,22 @@
 
   /* ---------------- Actions ---------------- */
   let rechercheTimer, rechercheNum = 0;
-  function chercherClients() {
-    const c = S.cmd, t = chiffres(c.tel);
+  /** Recherche des clients connus, par téléphone (clavier) ou par nom (champ texte). */
+  function chercherClients(mode) {
+    const c = S.cmd, q = mode === 'nom' ? (c.nom || '').trim() : chiffres(c.tel);
     clearTimeout(rechercheTimer);
-    if (t.length < 2) { c.suggestions = []; c.recherche = false; return; }
-    c.recherche = true;
+    c.modeRecherche = mode;
+    if (q.length < 2) { c.suggestions = []; c.recherche = false; rendreSuggestions(); return; }
+    c.recherche = true; rendreSuggestions();
     const n = ++rechercheNum;
     rechercheTimer = setTimeout(async () => {
       try {
-        const r = await api('clients.chercher', { q: t });
+        const r = await api('clients.chercher', { q: q });
         if (n !== rechercheNum) return;
         c.suggestions = r.clients;
       } catch (e) { toast(e.message); c.suggestions = []; }
       c.recherche = false;
-      if (S.cmd === c && c.onglet === 'client') rendreColClient();
+      if (S.cmd === c && c.onglet === 'client') rendreSuggestions();
     }, 300);
   }
 
@@ -1020,7 +1067,7 @@
       if (S.cmd !== c || c.date !== date) return;
       c.compte = r.compte; c.compteDate = date;
     } catch (e) { toast(e.message); }
-    if (S.cmd === c) { if (c.onglet === 'retrait') rendreTravail(); majPartielle(); }
+    if (S.cmd === c) { if (c.onglet === 'retrait') rendreTravail(); majPartielle(); signalerConflit(); }
   }
 
   function choisirDate(d, autre) {
@@ -1119,14 +1166,15 @@
       case 'touche': {
         let t = chiffres(c.tel);
         if (v === '⌫') t = t.slice(0, -1); else if (v === 'C') t = ''; else if (t.length < 10) t += v;
-        c.tel = t; c.client = null; chercherClients(); rendreColClient(); majPartielle(); break;
+        c.tel = t; c.client = null; rendreColClient(); chercherClients('tel'); majPartielle(); break;
       }
       case 'choisir-client': {
-        const s = c.suggestions[Number(v)];
+        const s = c.suggestions[Number(v)]; if (!s) break;
         c.client = s; c.tel = chiffres(s.telephone); c.nom = ''; rendreTravail(); majPartielle(); break;
       }
       case 'jour': choisirDate(v, false); break;
-      case 'heure': c.heure = v; c.garder = false; rendreTravail(); majPartielle(); break;
+      case 'heure': c.heure = v; c.garder = false; rendreTravail(); majPartielle(); signalerConflit(); break;
+      case 'voir-conflit': c.onglet = 'retrait'; rendreTravail(); majPartielle(); { const b = $('#bandeau-conflit'); if (b) { b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); b.classList.remove('secoue'); void b.offsetWidth; b.classList.add('secoue'); } } break;
       case 'garder': c.garder = true; rendreTravail(); majPartielle(); break;
       case 'famille': c.fam = v; c.pend = null; rendreTravail(); break;
       case 'type': {
@@ -1174,7 +1222,7 @@
     else if (e.target.id === 'cat-nom' || e.target.classList.contains('cat-type-nom')) e.target.blur();
   });
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'nom') { S.cmd.nom = e.target.value; majPartielle(); }
+    if (e.target.id === 'nom') { S.cmd.nom = e.target.value; if (!S.cmd.client) chercherClients('nom'); majPartielle(); }
     else if (e.target.id === 'note') { S.cmd.note = e.target.value; }
     else if (e.target.id === 'q') { S.liste.q = e.target.value; rendreListe(); }
     else if (e.target.id === 'cq') { S.cli.q = e.target.value; rendreClientsListe(); }

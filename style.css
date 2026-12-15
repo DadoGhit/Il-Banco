@@ -11,7 +11,7 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 /* Rail */
 .rail{width:104px;flex-shrink:0;background:#1C1B19;display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px;overflow:auto}
 .rail .logo{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:6px}
-.rail .logo b{width:52px;height:52px;border-radius:14px;background:var(--vert);color:#fff;display:flex;align-items:center;justify-content:center;font:700 19px Archivo,sans-serif}
+.rail .logo img{width:56px;height:56px;border-radius:14px;display:block}
 .rail .logo span{font:600 11px/1.25 Inter,sans-serif;color:#D6D1C7;text-align:center}
 .rail .nav{width:88px;min-height:80px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:none;background:transparent;font:600 13px Inter,sans-serif;color:#D6D1C7}
 .rail .nav.actif{background:#2F6B53;color:#fff}
@@ -288,3 +288,11 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 .demi{min-height:50px;border-radius:12px;font-size:16px;font-weight:700;background:var(--fond);color:#8A857C;border:2px dashed #CFCAC1}
 .demi.on{background:var(--vert-c);color:var(--vert);border:2px solid var(--vert)}
 @media (max-width:980px){.cat-familles{width:auto}.grille-2{grid-template-columns:1fr}.droit{grid-template-columns:minmax(0,1fr) 80px 80px 80px}}
+/* Alerte de créneau chargé : toujours visible, même en faisant défiler */
+.bandeau.colle{position:sticky;bottom:0;z-index:3;box-shadow:0 -6px 18px rgba(28,27,25,.14)}
+.secoue{animation:secoue .45s ease}
+@keyframes secoue{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@media (prefers-reduced-motion:reduce){.secoue{animation:none}}
+.alerte-recap{display:flex;gap:8px;align-items:flex-start;text-align:left;background:var(--ambre-c);border:2px solid var(--ambre-b);color:var(--ambre);border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;line-height:1.35;cursor:pointer}
+.alerte-recap svg{flex-shrink:0;margin-top:1px}
+.g5{grid-template-columns:repeat(5,minmax(0,1fr))}

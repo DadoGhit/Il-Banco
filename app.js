@@ -138,7 +138,7 @@
     if (S.vue === 'nouvelle') rendreNouvelle();
     else if (S.vue === 'reservations') { rendreReservations(); chargerListe(); }
     else if (S.vue === 'production') { rendreProduction(); chargerProd(); }
-    else if (S.vue === 'clients') { rendreClients(); if (niveauMoi() === 'Gérant') chargerClients(); }
+    else if (S.vue === 'clients' || S.vue === 'catalogue' || S.vue === 'reglages') { if (accesOk(S.vue)) rendreEcranProtege(); else ouvrirVerrou(S.vue); }
     else rendreBientot();
   }
 
@@ -208,18 +208,23 @@
   function htmlClient() {
     const c = S.cmd;
     const touches = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
-    const t = chiffres(c.tel);
-    let titre = t.length < 2 ? 'Tapez le numéro : les clients connus apparaissent' : (c.recherche ? 'Recherche…' : (c.suggestions.length ? 'Clients connus — touchez pour choisir' : 'Numéro inconnu : nouveau client'));
     let h = '<div class="client"><div class="clavier">' +
       touches.map((k) => '<button data-a="touche" data-v="' + k + '" aria-label="' + (k === '⌫' ? 'Effacer un chiffre' : k === 'C' ? 'Effacer le numéro' : k) + '">' + k + '</button>').join('') +
-      '</div><div class="col"><div class="etiquette">Téléphone</div><div class="affichage">' + (t ? parDeux(t) : '06 __ __ __ __') + '</div>' +
+      '</div><div class="col" id="col-client">' + htmlColClient() + '</div></div>';
+    return h;
+  }
+  function rendreColClient() { const el = $('#col-client'); if (el) el.innerHTML = htmlColClient(); else rendreTravail(); }
+  function htmlColClient() {
+    const c = S.cmd, t = chiffres(c.tel);
+    const titre = t.length < 2 ? 'Tapez le numéro : les clients connus apparaissent' : (c.recherche ? 'Recherche…' : (c.suggestions.length ? 'Clients connus — touchez pour choisir' : 'Numéro inconnu : nouveau client'));
+    let h = '<div class="etiquette">Téléphone</div><div class="affichage">' + (t ? parDeux(t) : '06 __ __ __ __') + '</div>' +
       '<div class="etiquette">' + titre + '</div>' +
       c.suggestions.map((s, i) => '<button class="suggestion' + (c.client && c.client.id === s.id ? ' on' : '') + '" data-a="choisir-client" data-v="' + i + '"><b>' + esc(s.nom) + '</b><span>' + esc(s.telephone) + ' · ' + s.nb + ' réservation' + (s.nb > 1 ? 's' : '') + '</span></button>').join('');
     if (!c.client) {
       h += '<label for="nom" class="etiquette">Nom du client (clavier ou dictée) — obligatoire</label>' +
         '<input id="nom" class="champ" autocomplete="off" placeholder="Nom du client" value="' + esc(c.nom) + '">';
     }
-    return h + '</div></div>';
+    return h;
   }
 
   function htmlRetrait() {
@@ -321,7 +326,7 @@
   S.prod = { date: null, data: null, charge: false };
 
   function niveauMoi() { const e = S.donnees.employes.find((x) => x.nom === S.employe); return e ? e.niveau : ''; }
-  function peutAnnuler() { const n = niveauMoi(); return n === 'Intervenant' || n === 'Gérant'; }
+  function peutAnnuler() { const n = niveauMoi(); if (n === 'Gérant') return true; const d = S.donnees.reglages.droits; return !!(d && d.annuler && d.annuler[n]); }
   function decale(n) { const d = new Date(); d.setHours(0, 0, 0, 0); return iso(new Date(d.getTime() + n * 864e5)); }
   function periode(f) {
     return { auj: [decale(0), decale(0)], demain: [decale(1), decale(1)], semaine: [decale(0), decale(6)], avenir: [decale(0), decale(400)], passees: [decale(-30), decale(-1)] }[f];
@@ -448,7 +453,7 @@
 
   async function chargerClients() {
     const C = S.cli; C.charge = true;
-    try { const r = await api('clients.lister', { employe: S.employe }); C.items = r.clients; }
+    try { const r = await api('clients.lister', { employe: S.employe, code: S.acces.code }); C.items = r.clients; }
     catch (e) { toast(e.message); }
     C.charge = false;
     if (!C.sel && C.items.length) C.sel = triClients()[0] ? triClients()[0].id : null;
@@ -456,7 +461,7 @@
   }
   async function chargerFiche(id) {
     const C = S.cli; C.sel = id; C.ficheCharge = true; rendreClientsListe(); rendreFiche();
-    try { const r = await api('clients.fiche', { employe: S.employe, id: id }); if (C.sel === id) C.fiche = r; }
+    try { const r = await api('clients.fiche', { employe: S.employe, code: S.acces.code, id: id }); if (C.sel === id) C.fiche = r; }
     catch (e) { toast(e.message); }
     C.ficheCharge = false; if (S.vue === 'clients') rendreFiche();
   }
@@ -467,10 +472,6 @@
   }
 
   function rendreClients() {
-    if (niveauMoi() !== 'Gérant') {
-      $('#vue').innerHTML = '<div class="entete"><h1>Clients</h1></div><div class="bientot">' + SVG(ICONES.clients, 48) + '<div>La gestion des clients est réservée au Gérant.</div><div>Changez de profil en touchant votre avatar en bas du menu.</div></div>';
-      return;
-    }
     $('#vue').innerHTML = '<div class="entete"><h1>Clients <span class="info" id="cli-nb"></span></h1>' +
       '<button class="btn plein" data-a="cli-nouveau">+ Nouveau client</button><button class="btn" data-a="cli-importer">Importer un fichier</button></div>' +
       '<div id="cli-bandeau"></div>' +
@@ -532,7 +533,7 @@
   }
   async function enregistrerClient() {
     const C = S.cli;
-    const d = { employe: S.employe, nom: $('#f-nom').value, telephone: $('#f-tel').value, note: $('#f-note').value };
+    const d = { employe: S.employe, code: S.acces.code, nom: $('#f-nom').value, telephone: $('#f-tel').value, note: $('#f-note').value };
     if (C.modal === 'modifier') d.id = C.fiche.client.id;
     try {
       const r = await api('clients.enregistrer', d);
@@ -548,7 +549,7 @@
   }
   async function effacerClient() {
     const C = S.cli, c = C.fiche.client;
-    try { await api('clients.effacer', { employe: S.employe, id: c.id }); fermer(); C.info = c.nom + ' a été effacé(e)'; C.sel = null; C.fiche = null; chargerClients(); }
+    try { await api('clients.effacer', { employe: S.employe, code: S.acces.code, id: c.id }); fermer(); C.info = c.nom + ' a été effacé(e)'; C.sel = null; C.fiche = null; chargerClients(); }
     catch (e) { $('#f-err').textContent = e.message; }
   }
 
@@ -607,12 +608,391 @@
     const C = S.cli; if (!C.imp || !C.imp.length) return;
     const b = $('#imp-ok'); b.disabled = true; b.textContent = 'Import…';
     try {
-      const r = await api('clients.importer', { employe: S.employe, clients: C.imp });
+      const r = await api('clients.importer', { employe: S.employe, code: S.acces.code, clients: C.imp });
       fermer(); C.info = r.ajoutes + ' client' + (r.ajoutes > 1 ? 's importés' : ' importé') + (r.doublons ? ' · ' + r.doublons + ' déjà présent' + (r.doublons > 1 ? 's' : '') + ' ignoré' + (r.doublons > 1 ? 's' : '') : '') + (r.invalides ? ' · ' + r.invalides + ' invalide(s)' : '');
       chargerClients();
     } catch (e) { $('#f-err').textContent = e.message; b.disabled = false; b.textContent = 'Importer'; }
   }
   document.addEventListener('change', (e) => { if (e.target.id === 'f-fichier' && e.target.files[0]) analyserImport(e.target.files[0]); });
+
+
+  /* ---------------- Étape 4 : verrou par code ---------------- */
+  S.acces = null;   // { ecran, code, nom, niveau } tant que l'écran protégé est ouvert
+  S.verrou = null;  // état de la fenêtre de code
+  const ECRANS = {
+    clients: { titre: 'Clients', qui: 'Code du Gérant (ou d’un Intervenant autorisé)' },
+    catalogue: { titre: 'Catalogue', qui: 'Code d’un Intervenant ou du Gérant' },
+    reglages: { titre: 'Réglages', qui: 'Code du Gérant' }
+  };
+
+  function ouvrirVerrou(ecran) {
+    S.verrou = { ecran: ecran, mode: 'code', saisie: '', premier: null, nouveau: '', msg: '', msgOk: false };
+    $('#vue').innerHTML = '<div class="entete"><h1>' + ECRANS[ecran].titre + '</h1></div><div class="bientot">' + SVG('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 48) + '<div>Écran protégé par un code.</div></div>';
+    rendreVerrou();
+  }
+
+  function rendreVerrou() {
+    const V = S.verrou; if (!V) return;
+    const E = ECRANS[V.ecran];
+    const sansCode = S.donnees.employes.filter((e) => e.aCode === false);
+    let titre = E.titre + ' protégé', sous = E.qui, corps = '';
+    if (V.mode === 'premier-choix') {
+      titre = 'Première connexion'; sous = 'Qui choisit son code ?';
+      corps = '<div class="grille g3" style="width:100%">' + sansCode.map((e) => '<button class="puce" style="min-height:64px" data-a="v-premier" data-v="' + esc(e.nom) + '">' + esc(e.nom) + '<br><small>' + esc(e.niveau) + '</small></button>').join('') + '</div>';
+    } else {
+      if (V.mode === 'premier-code') { titre = V.premier + ' : choisissez votre code'; sous = '4 chiffres, à garder pour vous'; }
+      if (V.mode === 'premier-confirm') { titre = 'Confirmez le code'; sous = 'Tapez-le une seconde fois'; }
+      corps = '<div class="points" id="v-points">' + pointsHtml(V.saisie.length) + '</div>' +
+        '<div class="clavier pin">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => '<button data-a="v-touche" data-v="' + k + '" aria-label="' + (k === '⌫' ? 'Effacer un chiffre' : k === 'C' ? 'Tout effacer' : k) + '">' + k + '</button>').join('') + '</div>';
+    }
+    $('#calque').innerHTML = '<div class="calque verrou"><div class="boite" role="dialog" aria-label="Code d’accès" style="align-items:center;width:min(420px,100%)">' +
+      SVG('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 34) +
+      '<h2 style="text-align:center">' + esc(titre) + '</h2><p style="text-align:center;color:var(--doux)">' + esc(sous) + '</p>' + corps +
+      '<div class="manque" id="v-msg" style="text-align:center;' + (V.msgOk ? 'color:var(--vert)' : '') + '">' + esc(V.msg) + '</div>' +
+      '<div class="actions" style="width:100%"><button class="btn" data-a="v-retour">Retour</button>' +
+      (V.mode === 'code' ? (sansCode.length ? '<button class="btn" data-a="v-premier-choix">Première connexion</button>' : '') + '<button class="btn" data-a="v-oublie">Code oublié ?</button>' : '') +
+      '</div></div></div>';
+  }
+  function pointsHtml(n) { return [0, 1, 2, 3].map((i) => '<span class="' + (i < n ? 'plein' : '') + '"></span>').join(''); }
+  function msgVerrou(t, ok) { const V = S.verrou; V.msg = t; V.msgOk = !!ok; const m = $('#v-msg'); if (m) { m.textContent = t; m.style.color = ok ? 'var(--vert)' : ''; } }
+
+  async function toucheVerrou(k) {
+    const V = S.verrou; if (!V || V.occupe) return;
+    if (k === '⌫') V.saisie = V.saisie.slice(0, -1); else if (k === 'C') V.saisie = ''; else if (V.saisie.length < 4) V.saisie += k;
+    $('#v-points').innerHTML = pointsHtml(V.saisie.length);
+    if (V.saisie.length < 4) return;
+    const code = V.saisie;
+    if (V.mode === 'premier-code') { V.nouveau = code; V.saisie = ''; V.mode = 'premier-confirm'; V.msg = ''; rendreVerrou(); return; }
+    if (V.mode === 'premier-confirm') {
+      if (code !== V.nouveau) { V.saisie = ''; V.mode = 'premier-code'; V.msg = 'Les deux codes sont différents, recommencez.'; rendreVerrou(); return; }
+      V.occupe = true;
+      try {
+        await api('code.premier', { nom: V.premier, nouveau: code });
+        const e = S.donnees.employes.find((x) => x.nom === V.premier); if (e) e.aCode = true;
+        V.mode = 'code'; V.saisie = ''; V.occupe = false; V.msg = 'Code enregistré. Tapez-le pour entrer.'; V.msgOk = true; rendreVerrou();
+      } catch (e) { V.occupe = false; V.saisie = ''; V.mode = 'premier-code'; V.msg = e.message; rendreVerrou(); }
+      return;
+    }
+    V.occupe = true; msgVerrou('Vérification…', true);
+    try {
+      const r = await api('code.verifier', { code: code, ecran: V.ecran });
+      S.acces = { ecran: V.ecran, code: code, nom: r.nom, niveau: r.niveau };
+      S.verrou = null; $('#calque').innerHTML = '';
+      rendreEcranProtege();
+    } catch (e) {
+      V.occupe = false; V.saisie = ''; $('#v-points').innerHTML = pointsHtml(0); msgVerrou(e.message);
+      const p = $('#v-points'); p.classList.remove('secoue'); void p.offsetWidth; p.classList.add('secoue');
+      if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    }
+  }
+
+  function accesOk(ecran) { return S.acces && S.acces.ecran === ecran; }
+  function rendreEcranProtege() {
+    if (S.vue === 'clients') { rendreClients(); chargerClients(); }
+    else if (S.vue === 'catalogue') rendreCatalogue();
+    else if (S.vue === 'reglages') { rendreReglages(); chargerReglages(); }
+  }
+
+  /* ---------------- Étape 4 : Catalogue ---------------- */
+  const PALETTE = [['#F3E3C3', '#6B4A0E'], ['#F6D5CC', '#7A2614'], ['#EFE6CF', '#5E4A16'], ['#F5D9E4', '#7A2448'], ['#D6E6F3', '#17466E'], ['#E5DAF0', '#4A2A6E'], ['#D7EBDF', '#1E5C45'], ['#E6E2DA', '#3E3B36']];
+  S.cat = null;
+  let catTimer = null;
+
+  function rendreCatalogue() {
+    if (!S.cat) S.cat = { familles: JSON.parse(JSON.stringify(S.donnees.familles)), sel: S.donnees.familles[0] ? S.donnees.familles[0].id : null, etat: '', ajout: null };
+    $('#vue').innerHTML = '<div class="entete"><h1>Catalogue</h1><span class="info" id="cat-etat"></span><span class="info">Ouvert par <strong style="color:var(--encre)">' + esc(S.acces.nom) + '</strong></span></div>' +
+      '<div class="corps"><aside class="cat-familles" id="cat-familles"></aside><section class="travail" id="cat-detail"></section></div>';
+    rendreCatFamilles(); rendreCatDetail(); majEtatCat();
+  }
+  function famCat() { return S.cat.familles.find((f) => f.id === S.cat.sel); }
+  function majEtatCat() { const e = $('#cat-etat'); if (e) { e.textContent = S.cat.etat; e.style.color = /Erreur|Non/.test(S.cat.etat) ? 'var(--rouge-f)' : 'var(--vert)'; } }
+
+  function rendreCatFamilles() {
+    const C = S.cat;
+    $('#cat-familles').innerHTML = '<div class="etiquette">Familles</div>' + C.familles.map((f) =>
+      '<button class="cat-fam' + (f.id === C.sel ? ' on' : '') + '" data-a="cat-fam" data-v="' + f.id + '"><span class="pastille" style="background:' + esc(f.fond) + ';border-color:' + esc(f.texte) + '"></span><span class="n">' + esc(f.nom) + '</span><span class="c">' + f.types.length + ' type' + (f.types.length > 1 ? 's' : '') + '</span></button>').join('') +
+      '<button class="btn pointille" data-a="cat-fam-ajout">+ Nouvelle famille</button>';
+  }
+
+  function puces(liste, action, extra, peutRetirer) {
+    return liste.map((x, j) => '<span class="puce-x">' + esc(x) + (peutRetirer === false ? '' : '<button data-a="' + action + '" data-v="' + j + '"' + (extra || '') + ' aria-label="Retirer ' + esc(x) + '">' + SVG('<path d="M6 6l12 12M18 6L6 18"/>', 16) + '</button>') + '</span>').join('');
+  }
+  function ajoutInline(cle, placeholder, type) {
+    const A = S.cat.ajout;
+    if (A && A.cle === cle) return '<input id="cat-ajout" class="champ petit" ' + (type === 'n' ? 'inputmode="numeric" type="number" min="1"' : '') + ' placeholder="' + esc(placeholder) + '" autocomplete="off"><button class="btn plein" data-a="cat-ajout-ok">OK</button>';
+    return '<button class="btn pointille" data-a="cat-ajout" data-v="' + cle + '">+ ' + esc(placeholder) + '</button>';
+  }
+
+  function rendreCatDetail() {
+    const f = famCat(), el = $('#cat-detail');
+    if (!f) { el.innerHTML = '<div class="bientot">Ajoutez une famille pour commencer.</div>'; return; }
+    const defil = el.dataset.fam === f.id ? el.scrollTop : 0; el.dataset.fam = f.id;
+    el.innerHTML =
+      '<div class="ligne-flex"><label for="cat-nom" class="cache">Nom de la famille</label><input id="cat-nom" class="champ titre" value="' + esc(f.nom) + '" autocomplete="off">' +
+      '<button class="btn doux-danger" data-a="cat-fam-suppr">Supprimer la famille</button></div>' +
+      '<div class="ligne-flex"><span class="etiquette">Couleur</span>' + PALETTE.map((p, i) => '<button class="couleur' + (p[0] === f.fond ? ' on' : '') + '" data-a="cat-couleur" data-v="' + i + '" style="background:' + p[0] + ';color:' + p[1] + '" aria-label="Couleur ' + (i + 1) + '">Aa</button>').join('') + '</div>' +
+      '<div class="etiquette">Types de produit · options : plusieurs choix possibles à la commande (garnitures…)</div>' +
+      '<div class="cat-types">' + f.types.map((t, i) =>
+        '<div class="cat-type"><div class="ligne-flex"><label class="cache" for="ct-' + i + '">Nom du type</label><input id="ct-' + i + '" class="champ moyen cat-type-nom" data-i="' + i + '" value="' + esc(t.nom) + '" autocomplete="off">' +
+        '<button class="mini-btn" data-a="cat-type-haut" data-v="' + i + '" aria-label="Monter"' + (i === 0 ? ' disabled' : '') + '>' + SVG('<path d="M12 19V5M5 12l7-7 7 7"/>', 20) + '</button>' +
+        '<button class="mini-btn" data-a="cat-type-bas" data-v="' + i + '" aria-label="Descendre"' + (i === f.types.length - 1 ? ' disabled' : '') + '>' + SVG('<path d="M12 5v14M5 12l7 7 7-7"/>', 20) + '</button>' +
+        '<button class="corbeille" data-a="cat-type-suppr" data-v="' + i + '" aria-label="Supprimer le type">' + SVG(ICONES.corbeille, 22) + '</button></div>' +
+        '<div class="ligne-flex options">' + puces(t.options, 'cat-opt-suppr', ' data-i="' + i + '"') + ajoutInline('opt-' + i, 'option') + '</div></div>').join('') + '</div>' +
+      '<div class="ligne-flex">' + ajoutInline('type', 'type de produit') + '</div>' +
+      '<div class="grille-2"><div><div class="etiquette">Unités proposées (au moins une)</div><div class="ligne-flex">' + puces(f.unites, 'cat-unite-suppr', '', f.unites.length > 1) + ajoutInline('unite', 'unité') + '</div></div>' +
+      '<div><div class="etiquette">Raccourcis de quantité</div><div class="ligne-flex">' + puces(f.raccourcis.map(String), 'cat-racc-suppr') + ajoutInline('racc', 'nombre', 'n') + '</div></div></div>' +
+      '<div class="etiquette" style="font-weight:500">Chaque changement est enregistré automatiquement. Les réservations déjà prises gardent leurs produits et unités.</div>';
+    el.scrollTop = defil;
+    const a = $('#cat-ajout'); if (a) a.focus({ preventScroll: true });
+  }
+
+  function catChange(rendreListe) {
+    S.cat.etat = 'Enregistrement…'; majEtatCat();
+    if (rendreListe) rendreCatFamilles();
+    rendreCatDetail();
+    clearTimeout(catTimer);
+    catTimer = setTimeout(async () => {
+      try {
+        const r = await api('catalogue.ecrire', { code: S.acces.code, familles: S.cat.familles });
+        S.donnees.familles = r.familles; S.cat.etat = 'Enregistré ✓';
+      } catch (e) { S.cat.etat = 'Non enregistré : ' + e.message; toast(e.message); }
+      if (S.vue === 'catalogue') majEtatCat();
+    }, 700);
+  }
+
+  function idFamille(nom) {
+    let base = nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 6) || 'fam', id = base, n = 2;
+    while (S.cat.familles.some((f) => f.id === id)) id = base + n++;
+    return id;
+  }
+
+  function actionCatalogue(a, v, el) {
+    const C = S.cat, f = famCat();
+    switch (a) {
+      case 'cat-fam': C.sel = v; C.ajout = null; rendreCatFamilles(); rendreCatDetail(); return true;
+      case 'cat-fam-ajout': {
+        const p = PALETTE[C.familles.length % PALETTE.length];
+        const nf = { id: idFamille('nouvelle'), nom: 'Nouvelle famille', fond: p[0], texte: p[1], unites: ['pièce'], raccourcis: [1, 2, 3, 6], types: [] };
+        C.familles.push(nf); C.sel = nf.id; catChange(true); setTimeout(() => { const i = $('#cat-nom'); if (i) { i.focus(); i.select(); } }, 50); return true;
+      }
+      case 'cat-fam-suppr':
+        fenetre('<h2>Supprimer « ' + esc(f.nom) + ' » ?</h2><p>La famille et ses ' + f.types.length + ' types disparaissent de la prise de commande. Les réservations déjà prises restent inchangées.</p>' +
+          '<div class="actions"><button class="btn" data-a="cli-fermer">Non</button><button class="btn danger" data-a="cat-fam-suppr-oui">Oui, supprimer</button></div>');
+        return true;
+      case 'cat-fam-suppr-oui': $('#calque').innerHTML = ''; C.familles = C.familles.filter((x) => x.id !== f.id); C.sel = C.familles[0] ? C.familles[0].id : null; catChange(true); return true;
+      case 'cat-couleur': f.fond = PALETTE[+v][0]; f.texte = PALETTE[+v][1]; catChange(true); return true;
+      case 'cat-type-haut': case 'cat-type-bas': {
+        const i = +v, j = a === 'cat-type-haut' ? i - 1 : i + 1; if (j < 0 || j >= f.types.length) return true;
+        const t = f.types[i]; f.types[i] = f.types[j]; f.types[j] = t; catChange(false); return true;
+      }
+      case 'cat-type-suppr':
+        fenetre('<h2>Supprimer « ' + esc(f.types[+v].nom) + ' » ?</h2><p>Ce type disparaît de la prise de commande. Les réservations déjà prises restent inchangées.</p>' +
+          '<div class="actions"><button class="btn" data-a="cli-fermer">Non</button><button class="btn danger" data-a="cat-type-suppr-oui" data-v="' + v + '">Oui, supprimer</button></div>');
+        return true;
+      case 'cat-type-suppr-oui': $('#calque').innerHTML = ''; f.types.splice(+v, 1); catChange(true); return true;
+      case 'cat-opt-suppr': f.types[+el.dataset.i].options.splice(+v, 1); catChange(false); return true;
+      case 'cat-unite-suppr': if (f.unites.length > 1) { f.unites.splice(+v, 1); catChange(false); } return true;
+      case 'cat-racc-suppr': f.raccourcis.splice(+v, 1); catChange(false); return true;
+      case 'cat-ajout': C.ajout = { cle: v }; rendreCatDetail(); return true;
+      case 'cat-ajout-ok': validerAjoutCat(); return true;
+    }
+    return false;
+  }
+
+  function validerAjoutCat() {
+    const C = S.cat, f = famCat(), inp = $('#cat-ajout');
+    const val = (inp ? inp.value : '').trim(), cle = C.ajout && C.ajout.cle;
+    C.ajout = null;
+    if (!val) { rendreCatDetail(); return; }
+    if (cle === 'type') { if (!f.types.some((t) => t.nom.toLowerCase() === val.toLowerCase())) f.types.push({ nom: val, options: [] }); }
+    else if (cle === 'unite') { if (f.unites.indexOf(val) < 0) f.unites.push(val); }
+    else if (cle === 'racc') { const n = Math.round(Number(val)); if (n > 0 && f.raccourcis.indexOf(n) < 0) { f.raccourcis.push(n); f.raccourcis.sort((a, b) => a - b); } }
+    else if (cle && cle.indexOf('opt-') === 0) { const t = f.types[+cle.slice(4)]; if (t && t.options.indexOf(val) < 0) t.options.push(val); }
+    catChange(cle === 'type');
+  }
+
+  /* ---------------- Étape 4 : Réglages ---------------- */
+  S.reg = { tab: 'equipe', data: null, equipe: [], periode: 'mois' };
+
+  async function chargerReglages() {
+    const R = S.reg;
+    try {
+      const [a, b] = await Promise.all([api('reglages.lire', { code: S.acces.code }), api('equipe.lister', { code: S.acces.code, periode: R.periode })]);
+      R.data = a.reglages; R.equipe = b.equipe;
+    } catch (e) { toast(e.message); }
+    if (S.vue === 'reglages') rendreRegCorps();
+  }
+  async function ecrireReglage(cle, valeur, msg) {
+    try {
+      await api('reglages.ecrire', { code: S.acces.code, cle: cle, valeur: valeur });
+      if (S.reg.data) S.reg.data[cle] = valeur;
+      const RG = S.donnees.reglages;
+      if (cle === 'ouverture') RG.ouverture = valeur; if (cle === 'fermetures') RG.fermetures = valeur;
+      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'droits') RG.droits = valeur;
+      toast(msg || 'Enregistré');
+    } catch (e) { toast('Non enregistré : ' + e.message); chargerReglages(); }
+  }
+
+  function rendreReglages() {
+    $('#vue').innerHTML = '<div class="entete"><h1>Réglages</h1><span class="info">Ouvert par <strong style="color:var(--encre)">' + esc(S.acces.nom) + '</strong></span></div>' +
+      '<div class="grille g4" id="reg-tabs"></div><div id="reg-corps" class="reg-corps"></div>';
+    rendreRegCorps();
+  }
+
+  function rendreRegCorps() {
+    const R = S.reg;
+    if (!$('#reg-tabs')) return;
+    $('#reg-tabs').innerHTML = [['equipe', 'Équipe et statistiques'], ['acces', 'Accès et codes'], ['google', 'Google et e-mails'], ['creneaux', 'Ouverture et créneaux']]
+      .map((t) => '<button class="puce' + (R.tab === t[0] ? ' on' : '') + '" style="min-height:56px" data-a="reg-tab" data-v="' + t[0] + '">' + t[1] + '</button>').join('');
+    const el = $('#reg-corps');
+    if (!R.data) { el.innerHTML = '<div class="bientot">Chargement…</div>'; return; }
+    el.innerHTML = R.tab === 'equipe' ? htmlEquipe() : R.tab === 'acces' ? htmlAcces() : R.tab === 'google' ? htmlGoogle() : htmlCreneaux();
+  }
+
+  const NIVEAUX = ['Employé', 'Intervenant', 'Gérant'];
+  function htmlEquipe() {
+    const R = S.reg;
+    return '<section class="carte"><div class="ligne-flex"><h2 style="flex:1">Équipe</h2>' + [['semaine', 'Cette semaine'], ['mois', 'Ce mois'], ['annee', 'Cette année']].map((p) =>
+      '<button class="puce' + (R.periode === p[0] ? ' on' : '') + '" data-a="reg-periode" data-v="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>' +
+      '<div class="eq-entetes"><span style="flex:1;padding-left:60px">Nom</span><span style="width:150px">Niveau (toucher pour changer)</span><span>Réserv. prises</span><span>Personnes (plateaux)</span><span style="width:120px">Dernière prise</span><span style="width:120px"></span></div>' +
+      R.equipe.map((e) => '<div class="eq-ligne' + (e.actif ? '' : ' inactif') + '"><span class="avatar" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span>' +
+        '<span class="n"><b>' + esc(e.nom) + '</b><span>' + (e.actif ? 'Actif' : 'Inactif') + (e.niveau !== 'Employé' ? (e.aCode ? ' · code défini' : ' · code à choisir') : '') + '</span></span>' +
+        '<button class="niveau nv-' + NIVEAUX.indexOf(e.niveau) + '" data-a="reg-niveau" data-v="' + esc(e.nom) + '">' + esc(e.niveau) + '</button>' +
+        '<span class="chiffre">' + e.reservations + '</span><span class="chiffre">' + e.personnes + '</span><span class="d">' + esc(e.derniere ? dateCourte(e.derniere.slice(0, 10)) : '—') + '</span>' +
+        '<button class="btn" style="width:120px" data-a="reg-actif" data-v="' + esc(e.nom) + '">' + (e.actif ? 'Désactiver' : 'Réactiver') + '</button></div>').join('') +
+      '<div class="ligne-flex" style="margin-top:8px"><label for="reg-nouveau" class="cache">Prénom</label><input id="reg-nouveau" class="champ" style="flex:1" placeholder="Prénom du nouvel employé (niveau Employé)" autocomplete="off"><button class="btn plein" data-a="reg-ajout-emp">Ajouter</button></div>' +
+      '<div class="etiquette" style="font-weight:500">Un employé désactivé n’apparaît plus sur l’écran « Qui prend la commande ? », son historique est conservé.</div></section>';
+  }
+
+  function caseDroit(droit, niveau, valeur, modifiable) {
+    if (!modifiable) return '<span class="case fixe' + (valeur ? ' oui' : '') + '">' + (valeur ? '✓' : '—') + '</span>';
+    return '<button class="case' + (valeur ? ' oui' : '') + '" data-a="reg-droit" data-v="' + droit + '|' + niveau + '" aria-label="' + niveau + '">' + (valeur ? '✓' : '—') + '</button>';
+  }
+  function htmlAcces() {
+    const D = S.reg.data.droits;
+    const lignes = [
+      ['Prendre et modifier des réservations', caseDroit('', '', 1, false), caseDroit('', '', 1, false)],
+      ['Annuler ou rétablir une réservation', caseDroit('annuler', 'Employé', D.annuler['Employé'], true), caseDroit('annuler', 'Intervenant', D.annuler['Intervenant'], true)],
+      ['Modifier le Catalogue', caseDroit('', '', 0, false), caseDroit('catalogue', 'Intervenant', D.catalogue['Intervenant'], true)],
+      ['Gérer la liste clients', caseDroit('', '', 0, false), caseDroit('clients', 'Intervenant', D.clients['Intervenant'], true)],
+      ['Réglages : équipe, codes, Google, ouverture', caseDroit('', '', 0, false), caseDroit('', '', 0, false)]
+    ];
+    const interv = S.reg.equipe.filter((e) => e.niveau === 'Intervenant' && e.actif);
+    return '<div class="corps"><section class="carte" style="flex:1;min-width:0"><h2>Ce que chaque niveau peut faire</h2>' +
+      '<div class="droit tete"><span></span><span>Employé</span><span>Intervenant</span><span>Gérant</span></div>' +
+      lignes.map((l) => '<div class="droit"><span>' + l[0] + '</span>' + l[1] + l[2] + '<span class="case fixe oui">✓</span></div>').join('') +
+      '<div class="etiquette" style="font-weight:500">Touchez une case pour donner ou retirer le droit. Les employés n’ont pas de code : ils n’accèdent jamais aux écrans protégés.</div></section>' +
+      '<section class="carte" style="width:380px;flex-shrink:0"><h2>Codes</h2>' +
+      '<div class="etiquette">Changer mon code (' + esc(S.acces.nom) + ')</div><div class="ligne-flex"><label class="cache" for="reg-code1">Nouveau code</label><input id="reg-code1" class="champ code" type="password" inputmode="numeric" maxlength="4" placeholder="Nouveau">' +
+      '<label class="cache" for="reg-code2">Confirmer</label><input id="reg-code2" class="champ code" type="password" inputmode="numeric" maxlength="4" placeholder="Confirmer"><button class="btn plein" data-a="reg-code">OK</button></div>' +
+      '<div class="etiquette">Codes des Intervenants</div>' + (interv.length ? interv.map((e) => '<div class="ligne-flex ligne-bord"><span style="flex:1"><b>' + esc(e.nom) + '</b><br><small>' + (e.aCode ? 'code défini' : 'code à choisir à la 1re connexion') + '</small></span><button class="btn" data-a="reg-reinit" data-v="' + esc(e.nom) + '">Réinitialiser</button></div>').join('') : '<div class="etiquette" style="font-weight:500">Aucun Intervenant actif.</div>') +
+      '<label for="reg-recup" class="etiquette">E-mail de récupération du code Gérant</label><div class="ligne-flex"><input id="reg-recup" class="champ" style="flex:1" type="email" value="' + esc(S.reg.data.email_recuperation) + '" placeholder="' + esc(S.reg.data.email_gerant || 'adresse e-mail') + '"><button class="btn plein" data-a="reg-recup">OK</button></div>' +
+      '<div class="etiquette" style="font-weight:500">Vide : l’adresse de notification est utilisée. « Code oublié ? » y envoie un code temporaire valable 1 heure.</div></section></div>';
+  }
+
+  function interrupteur(cle, on, titre, sous) {
+    return '<div class="ligne-flex ligne-bord"><span style="flex:1"><b>' + titre + '</b><br><small>' + sous + '</small></span><button role="switch" aria-checked="' + on + '" aria-label="' + titre + '" class="inter' + (on ? ' on' : '') + '" data-a="reg-notif" data-v="' + cle + '"><span></span></button></div>';
+  }
+  function htmlGoogle() {
+    const D = S.reg.data;
+    return '<div class="corps"><section class="carte" style="width:420px;flex-shrink:0"><h2>Compte Google</h2>' +
+      '<div class="etat-ok' + (D.agenda ? '' : ' ko') + '">' + (D.agenda ? 'Agenda relié' : 'Agenda introuvable') + '</div>' +
+      '<div class="etiquette">Compte de la boutique<br><b style="color:var(--encre);font-size:17px">' + esc(D.compte) + '</b></div>' +
+      '<div class="etiquette">Agenda utilisé<br><b style="color:var(--encre);font-size:17px">' + esc(D.agenda || '—') + '</b></div>' +
+      '<button class="btn" data-a="reg-test-agenda">Tester l’agenda</button>' +
+      '<div class="etiquette" style="font-weight:500">Pour changer de compte Google, le moteur doit être réinstallé avec le nouveau compte (voir le guide).</div></section>' +
+      '<section class="carte" style="flex:1;min-width:0"><h2>Notifications par e-mail</h2>' +
+      '<label for="reg-email" class="etiquette">Destinataire (e-mail du gérant)</label><div class="ligne-flex"><input id="reg-email" class="champ" style="flex:1" type="email" value="' + esc(D.email_gerant) + '"><button class="btn plein" data-a="reg-email">OK</button></div>' +
+      interrupteur('notif_nouvelle', D.notif_nouvelle, 'Nouvelle réservation', 'Un e-mail pour chaque réservation enregistrée') +
+      interrupteur('notif_modification', D.notif_modification, 'Réservation modifiée', 'Avec le nom de l’employé qui l’a modifiée') +
+      interrupteur('notif_annulation', D.notif_annulation, 'Réservation annulée', 'Avec le motif : demande du client ou non') +
+      '<div class="ligne-flex"><button class="btn" data-a="reg-test-email">Envoyer un e-mail de test</button><span class="etiquette" style="font-weight:500">E-mails encore possibles aujourd’hui : ' + D.quota + ' (limite Gmail gratuite : 100)</span></div></section></div>';
+  }
+
+  function htmlCreneaux() {
+    const D = S.reg.data, J = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+    return '<div class="corps"><section class="carte" style="flex:1;min-width:0"><h2>Jours d’ouverture</h2>' +
+      '<div class="ouv tete"><span></span><span>Matin · 10h–13h45</span><span>Après-midi · 16h–20h</span></div>' +
+      J.map((j, i) => '<div class="ouv"><span>' + j + '</span>' + [0, 1].map((k) => '<button class="demi' + (D.ouverture[i][k] ? ' on' : '') + '" role="switch" aria-checked="' + !!D.ouverture[i][k] + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (D.ouverture[i][k] ? 'Ouvert' : 'Fermé') + '</button>').join('') + '</div>').join('') +
+      '<div class="etiquette" style="font-weight:500">Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ». Créneaux : tous les 15 minutes.</div></section>' +
+      '<section class="carte" style="width:400px;flex-shrink:0"><h2>Alerte de créneau</h2><div class="etiquette">Alerter quand un créneau a déjà plus de… réservations</div>' +
+      '<div class="ligne-flex"><button class="pm" data-a="reg-seuil" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.seuil_alerte + '</div><button class="pm" data-a="reg-seuil" data-v="1" aria-label="Plus">+</button></div>' +
+      '<h2 style="margin-top:8px">Fermetures exceptionnelles</h2><div class="ligne-flex">' +
+      (D.fermetures.length ? D.fermetures.slice().sort().map((d, i) => '<span class="puce-x">' + esc(libelleDate(d)) + '<button data-a="reg-ferm-suppr" data-v="' + esc(d) + '" aria-label="Retirer">' + SVG('<path d="M6 6l12 12M18 6L6 18"/>', 16) + '</button></span>').join('') : '<span class="etiquette" style="font-weight:500">Aucune.</span>') + '</div>' +
+      '<div class="ligne-flex"><label for="reg-ferm" class="cache">Date</label><input id="reg-ferm" class="champ" type="date" min="' + decale(0) + '" style="flex:1"><button class="btn plein" data-a="reg-ferm-ajout">Ajouter</button></div>' +
+      '<h2 style="margin-top:8px">Clients inactifs</h2><div class="etiquette">Effacés après … mois sans réservation</div>' +
+      '<div class="ligne-flex"><button class="pm" data-a="reg-effac" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.effacement_clients_mois + '</div><button class="pm" data-a="reg-effac" data-v="1" aria-label="Plus">+</button></div></section></div>';
+  }
+
+  async function actionReglages(a, v) {
+    const R = S.reg, D = R.data;
+    switch (a) {
+      case 'reg-tab': R.tab = v; rendreRegCorps(); return true;
+      case 'reg-periode': R.periode = v; try { R.equipe = (await api('equipe.lister', { code: S.acces.code, periode: v })).equipe; } catch (e) { toast(e.message); } rendreRegCorps(); return true;
+      case 'reg-niveau': {
+        const e = R.equipe.find((x) => x.nom === v), nv = NIVEAUX[(NIVEAUX.indexOf(e.niveau) + 1) % 3];
+        fenetre('<h2>' + esc(e.nom) + ' : ' + esc(e.niveau) + ' → ' + esc(nv) + ' ?</h2><p>' + (nv === 'Employé' ? 'Son code personnel sera supprimé.' : nv === 'Gérant' ? 'Le niveau Gérant donne accès à tout, y compris les Réglages.' : 'Il ou elle choisira un code à la première ouverture d’un écran protégé.') + '</p>' +
+          '<div class="actions"><button class="btn" data-a="cli-fermer">Non</button><button class="btn plein" data-a="reg-niveau-oui" data-v="' + esc(e.nom) + '|' + nv + '">Oui</button></div>');
+        return true;
+      }
+      case 'reg-niveau-oui': {
+        const p = v.split('|'); $('#calque').innerHTML = '';
+        try { await api('equipe.modifier', { code: S.acces.code, nom: p[0], niveau: p[1] }); toast(p[0] + ' est maintenant ' + p[1]); await rafraichirDonnees(); } catch (e) { toast(e.message); }
+        await chargerReglages(); return true;
+      }
+      case 'reg-actif': {
+        const e = R.equipe.find((x) => x.nom === v);
+        try { await api('equipe.modifier', { code: S.acces.code, nom: v, actif: !e.actif }); await rafraichirDonnees(); } catch (er) { toast(er.message); }
+        await chargerReglages(); return true;
+      }
+      case 'reg-ajout-emp': {
+        const n = ($('#reg-nouveau').value || '').trim(); if (!n) return true;
+        try { await api('equipe.modifier', { code: S.acces.code, ajouter: true, nom: n }); toast(n + ' ajouté(e)'); await rafraichirDonnees(); } catch (e) { toast(e.message); }
+        await chargerReglages(); return true;
+      }
+      case 'reg-droit': {
+        const p = v.split('|'), d = JSON.parse(JSON.stringify(D.droits)); d[p[0]][p[1]] = d[p[0]][p[1]] ? 0 : 1;
+        D.droits = d; rendreRegCorps(); ecrireReglage('droits', d, 'Droits mis à jour'); return true;
+      }
+      case 'reg-code': {
+        const c1 = $('#reg-code1').value, c2 = $('#reg-code2').value;
+        if (!/^\d{4}$/.test(c1)) { toast('Le code doit faire 4 chiffres'); return true; }
+        if (c1 !== c2) { toast('Les deux codes sont différents'); return true; }
+        try { await api('code.changer', { code: S.acces.code, nouveau: c1 }); S.acces.code = c1; toast('Votre code est changé'); rendreRegCorps(); } catch (e) { toast(e.message); }
+        return true;
+      }
+      case 'reg-reinit':
+        try {
+          const r = await api('equipe.modifier', { code: S.acces.code, nom: v, reinitialiserCode: true });
+          fenetre('<h2>Code temporaire de ' + esc(v) + '</h2><p style="font:700 40px Archivo,sans-serif;letter-spacing:8px;text-align:center;color:var(--encre)">' + esc(r.codeTemporaire) + '</p><p>Donnez-le à ' + esc(v) + ', qui pourra le changer ensuite. Il remplace son ancien code.</p><div class="actions"><button class="btn plein" data-a="cli-fermer">Fermer</button></div>');
+        } catch (e) { toast(e.message); }
+        return true;
+      case 'reg-recup': ecrireReglage('email_recuperation', ($('#reg-recup').value || '').trim(), 'Adresse de récupération enregistrée'); return true;
+      case 'reg-email': ecrireReglage('email_gerant', ($('#reg-email').value || '').trim(), 'Adresse de notification enregistrée'); return true;
+      case 'reg-notif': D[v] = !D[v]; rendreRegCorps(); ecrireReglage(v, D[v], D[v] ? 'Notification activée' : 'Notification désactivée'); return true;
+      case 'reg-test-agenda': try { const r = await api('test.agenda', { code: S.acces.code }); toast('Agenda « ' + r.agenda + ' » : création et suppression d’un événement réussies'); } catch (e) { toast(e.message); } return true;
+      case 'reg-test-email': try { const r = await api('test.email', { code: S.acces.code }); toast('E-mail de test envoyé à ' + r.email); } catch (e) { toast(e.message); } return true;
+      case 'reg-ouv': { const p = v.split('|').map(Number), o = D.ouverture.map((x) => x.slice()); o[p[0]][p[1]] = o[p[0]][p[1]] ? 0 : 1; D.ouverture = o; rendreRegCorps(); ecrireReglage('ouverture', o, 'Horaires enregistrés'); return true; }
+      case 'reg-seuil': { const n = Math.max(1, D.seuil_alerte + Number(v)); D.seuil_alerte = n; rendreRegCorps(); ecrireReglage('seuil_alerte', n, 'Alerte au-delà de ' + n + ' réservations'); return true; }
+      case 'reg-effac': { const n = Math.min(60, Math.max(3, D.effacement_clients_mois + Number(v))); D.effacement_clients_mois = n; rendreRegCorps(); ecrireReglage('effacement_clients_mois', n, 'Effacement après ' + n + ' mois'); return true; }
+      case 'reg-ferm-ajout': { const d = $('#reg-ferm').value; if (!d || D.fermetures.indexOf(d) >= 0) return true; D.fermetures = D.fermetures.concat([d]); rendreRegCorps(); ecrireReglage('fermetures', D.fermetures, 'Fermeture ajoutée'); return true; }
+      case 'reg-ferm-suppr': D.fermetures = D.fermetures.filter((x) => x !== v); rendreRegCorps(); ecrireReglage('fermetures', D.fermetures, 'Fermeture retirée'); return true;
+    }
+    return false;
+  }
+
+  async function rafraichirDonnees() {
+    try { const r = await api('demarrage'); S.donnees.employes = r.employes; S.donnees.familles = r.familles; S.donnees.reglages = r.reglages; } catch (e) { /* on garde l'ancien */ }
+  }
+
+  /* Retour au toucher : flash coloré + vibration (Android) sur les claviers et les boutons ± */
+  document.addEventListener('pointerdown', (e) => {
+    const k = e.target.closest('.clavier button, .pm, .rapide');
+    if (!k || k.disabled) return;
+    k.classList.remove('flash'); void k.offsetWidth; k.classList.add('flash');
+    setTimeout(() => k.classList.remove('flash'), 220);
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (er) { /* ignoré */ } }
+  });
 
   /* ---------------- Actions ---------------- */
   let rechercheTimer, rechercheNum = 0;
@@ -629,7 +1009,7 @@
         c.suggestions = r.clients;
       } catch (e) { toast(e.message); c.suggestions = []; }
       c.recherche = false;
-      if (S.cmd === c && c.onglet === 'client') rendreTravail();
+      if (S.cmd === c && c.onglet === 'client') rendreColClient();
     }, 300);
   }
 
@@ -675,8 +1055,19 @@
 
   function action(a, v, el) {
     const c = S.cmd;
+    if (a.indexOf('cat-') === 0 && actionCatalogue(a, v, el)) return;
+    if (a.indexOf('reg-') === 0) { actionReglages(a, v); return; }
+    if (a === 'v-touche') { toucheVerrou(v); return; }
+    if (a === 'v-retour') { S.verrou = null; $('#calque').innerHTML = ''; S.vue = 'nouvelle'; rendre(); return; }
+    if (a === 'v-premier-choix') { S.verrou.mode = 'premier-choix'; S.verrou.msg = ''; rendreVerrou(); return; }
+    if (a === 'v-premier') { Object.assign(S.verrou, { mode: 'premier-code', premier: v, saisie: '', msg: '' }); rendreVerrou(); return; }
+    if (a === 'v-oublie') {
+      msgVerrou('Envoi…', true);
+      api('code.oublie').then((r) => msgVerrou('Code temporaire envoyé à ' + r.email + ' (valable 1 heure)', true)).catch((e) => msgVerrou(e.message));
+      return;
+    }
     switch (a) {
-      case 'nav': if (v === 'nouvelle' && c.editId) S.cmd = commandeVide(); S.vue = v; rendre(); break;
+      case 'nav': if (v === 'nouvelle' && c.editId) S.cmd = commandeVide(); if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
       case 'abandonner': S.cmd = commandeVide(); S.vue = 'reservations'; rendre(); break;
       case 'retour-liste': $('#calque').innerHTML = ''; S.vue = 'reservations'; rendre(); break;
       case 'rafraichir': if (S.vue === 'production') chargerProd(); else chargerListe(); break;
@@ -689,13 +1080,13 @@
       }
       case 'modifier': ouvrirModification(v); break;
       case 'annuler':
-        if (!peutAnnuler()) { toast('L’annulation est réservée aux Intervenants et au Gérant'); break; }
+        if (!peutAnnuler()) { toast('Votre niveau ne permet pas d’annuler une réservation'); break; }
         S.liste.confirm = v; rendreListe(); break;
       case 'annuler-retour': S.liste.confirm = null; rendreListe(); break;
       case 'annuler-oui': case 'annuler-non':
         S.liste.confirm = null; actionResa(v, 'resa.annuler', { demandeClient: a === 'annuler-oui' }, 'Réservation annulée, retirée de l’agenda'); break;
       case 'retablir':
-        if (!peutAnnuler()) { toast('Rétablir est réservé aux Intervenants et au Gérant'); break; }
+        if (!peutAnnuler()) { toast('Votre niveau ne permet pas de rétablir une réservation'); break; }
         actionResa(v, 'resa.retablir', {}, 'Réservation rétablie'); break;
       case 'cli-nouveau': ouvrirFormClient(false); break;
       case 'cli-modifier': ouvrirFormClient(true); break;
@@ -714,11 +1105,11 @@
         const f = S.cli.fiche.client, it = S.cli.items.find((x) => x.id === f.id) || { r: 0 };
         S.cmd = commandeVide(); S.cmd.client = { id: f.id, nom: f.nom, telephone: f.telephone, nb: it.r };
         S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.onglet = 'retrait';
-        S.vue = 'nouvelle'; rendre(); break;
+        S.acces = null; S.vue = 'nouvelle'; rendre(); break;
       }
       case 'prod-jour': S.prod.date = v; S.prod.data = null; chargerProd(); break;
       case 'voir-resa': S.liste.q = v; S.liste.filtre = 'avenir'; S.liste.items = []; S.vue = 'reservations'; rendre(); break;
-      case 'changer-employe': S.employe = ''; localStorage.removeItem('ilbanco.employe'); rendre(); break;
+      case 'changer-employe': S.acces = null; S.cat = null; S.verrou = null; S.employe = ''; localStorage.removeItem('ilbanco.employe'); rendre(); break;
       case 'choisir-employe': S.employe = v; localStorage.setItem('ilbanco.employe', v); $('#calque').innerHTML = ''; rendre(); break;
       case 'effacer': c.demandeEffacer = true; rendreEntete(); break;
       case 'effacer-non': c.demandeEffacer = false; rendreEntete(); break;
@@ -728,7 +1119,7 @@
       case 'touche': {
         let t = chiffres(c.tel);
         if (v === '⌫') t = t.slice(0, -1); else if (v === 'C') t = ''; else if (t.length < 10) t += v;
-        c.tel = t; c.client = null; chercherClients(); rendreTravail(); majPartielle(); break;
+        c.tel = t; c.client = null; chercherClients(); rendreColClient(); majPartielle(); break;
       }
       case 'choisir-client': {
         const s = c.suggestions[Number(v)];
@@ -776,6 +1167,12 @@
     if (!el || el.disabled) return;
     action(el.dataset.a, el.dataset.v, el);
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (e.target.id === 'cat-ajout') { e.preventDefault(); validerAjoutCat(); }
+    else if (e.target.id === 'reg-nouveau') { e.preventDefault(); actionReglages('reg-ajout-emp'); }
+    else if (e.target.id === 'cat-nom' || e.target.classList.contains('cat-type-nom')) e.target.blur();
+  });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'nom') { S.cmd.nom = e.target.value; majPartielle(); }
     else if (e.target.id === 'note') { S.cmd.note = e.target.value; }
@@ -783,6 +1180,8 @@
     else if (e.target.id === 'cq') { S.cli.q = e.target.value; rendreClientsListe(); }
   });
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'cat-nom') { const f = famCat(); if (f && e.target.value.trim()) { f.nom = e.target.value.trim(); catChange(true); } return; }
+    if (e.target.classList.contains('cat-type-nom')) { const f = famCat(), t = f && f.types[+e.target.dataset.i]; if (t && e.target.value.trim()) { t.nom = e.target.value.trim(); catChange(false); } return; }
     if (e.target.id === 'autre-date' && e.target.value) {
       if (!ouvert(e.target.value)) { toast('La boutique est fermée ce jour-là'); }
       choisirDate(e.target.value, true);

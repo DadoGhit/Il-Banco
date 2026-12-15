@@ -27,7 +27,7 @@
     alerte: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'
   };
   const NAV = [['nouvelle', 'Nouvelle'], ['production', 'Production'], ['reservations', 'Réservations'], ['clients', 'Clients'], ['catalogue', 'Catalogue'], ['reglages', 'Réglages']];
-  const ETAPES = { production: 3, reservations: 3, clients: 4, catalogue: 5, reglages: 5 };
+  const ETAPES = { clients: 3, catalogue: 4, reglages: 4 };
 
   let toastTimer;
   function toast(msg) {
@@ -91,11 +91,16 @@
   function famille(id) { return S.donnees.familles.find((f) => f.id === id); }
   function pluriel(q, u) { return q > 1 && u !== 'pers.' && u.indexOf(' ') < 0 && !/s$/.test(u) ? 's' : ''; }
 
+  function compteDe(v) {
+    const c = S.cmd;
+    const n = c.compte[v] || 0;
+    return c.editId && c.orig && c.date === c.orig.date && v === c.orig.heure ? Math.max(0, n - 1) : n;
+  }
   function etat() {
     const c = S.cmd;
     const nom = c.client ? c.client.nom : c.nom.trim();
     const telOk = chiffres(c.tel).length === 10;
-    const nb = c.heure ? (c.compte[c.heure] || 0) : 0;
+    const nb = c.heure ? compteDe(c.heure) : 0;
     const seuil = S.donnees.reglages.seuil_alerte;
     const conflit = !!(c.date && c.heure && c.compteDate === c.date && nb > seuil && !c.garder);
     const manque = [];
@@ -131,6 +136,8 @@
     $('#calque').innerHTML = '';
     rendreRail();
     if (S.vue === 'nouvelle') rendreNouvelle();
+    else if (S.vue === 'reservations') { rendreReservations(); chargerListe(); }
+    else if (S.vue === 'production') { rendreProduction(); chargerProd(); }
     else rendreBientot();
   }
 
@@ -165,6 +172,11 @@
   }
 
   function rendreEntete() {
+    if (S.cmd.editId) {
+      $('#entete').innerHTML = '<h1>Modifier la réservation ' + esc(S.cmd.editId) + '</h1><span class="info">Modifiée par <strong style="color:var(--encre)">' + esc(S.employe) + '</strong></span>' +
+        '<button class="btn" data-a="abandonner">Abandonner la modification</button>';
+      return;
+    }
     $('#entete').innerHTML = '<h1>Nouvelle commande</h1><span class="info">Prise par <strong style="color:var(--encre)">' + esc(S.employe) + '</strong></span>' +
       (S.cmd.demandeEffacer
         ? '<span class="alerte-txt">Effacer toute la saisie ?</span><button class="btn" data-a="effacer-non">Non</button><button class="btn danger" data-a="effacer-oui">Oui, tout effacer</button>'
@@ -230,7 +242,7 @@
     const bloc = (titre, liste, demi) => {
       if (!ouvert(c.date, demi)) return '<div class="etiquette">' + titre + '</div><div class="ferme">Fermé</div>';
       return '<div class="etiquette">' + titre + '</div><div class="grille g9' + (charge ? ' chargement' : '') + '">' + liste.map((v) => {
-        const n = c.compte[v] || 0, plein = n > S.donnees.reglages.seuil_alerte;
+        const n = compteDe(v), plein = n > S.donnees.reglages.seuil_alerte;
         const passe = estAuj && (Number(v.slice(0, 2)) * 60 + Number(v.slice(3))) <= minNow;
         return '<button class="puce creneau' + (plein ? ' charge' : '') + (c.heure === v ? ' on' : '') + '" data-a="heure" data-v="' + v + '"' + (passe ? ' disabled' : '') + '><b>' + hLabel(v) + '</b><span>' + (n ? n + ' rés.' : '') + '</span></button>';
       }).join('') + '</div>';
@@ -242,11 +254,11 @@
     if (E.conflit) {
       const versMin = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
       const cible = versMin(c.heure);
-      const alts = CRENEAUX.filter((v) => ouvert(c.date, v < '14:00' ? 0 : 1) && (c.compte[v] || 0) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
+      const alts = CRENEAUX.filter((v) => ouvert(c.date, v < '14:00' ? 0 : 1) && compteDe(v) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
         .sort((a, b) => Math.abs(versMin(a) - cible) - Math.abs(versMin(b) - cible)).slice(0, 3).sort();
       h += '<div class="bandeau" role="alert"><div class="titre ligne-flex">' + SVG(ICONES.alerte, 22) + 'Déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + ' ce jour-là</div>' +
         '<div class="ligne-flex"><span class="etiquette" style="color:var(--ambre)">Proposer :</span>' +
-        alts.map((v) => '<button class="alt" data-a="heure" data-v="' + v + '">' + hLabel(v) + ' <span style="font-weight:500;font-size:13px">· ' + ((c.compte[v] || 0) ? c.compte[v] + ' rés.' : 'libre') + '</span></button>').join('') +
+        alts.map((v) => '<button class="alt" data-a="heure" data-v="' + v + '">' + hLabel(v) + ' <span style="font-weight:500;font-size:13px">· ' + (compteDe(v) ? compteDe(v) + ' rés.' : 'libre') + '</span></button>').join('') +
         '<span style="flex:1"></span><button class="lien" data-a="garder">Garder ' + hLabel(c.heure) + '</button></div></div>';
     }
     return h;
@@ -285,7 +297,7 @@
       '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(l.unite) + pluriel(l.quantite, l.unite) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
         '<button class="corbeille" data-a="retirer" data-v="' + l.id + '" aria-label="Retirer la ligne">' + SVG(ICONES.corbeille, 22) + '</button></div>').join('') : '<div class="etiquette">Panier vide</div>') + '</div>';
     const bas = '<div class="manque" id="manque">' + (E.manque.length ? 'À compléter : ' + E.manque.join(', ') : '') + '</div>' +
-      '<button class="enregistrer' + (pret ? ' pret' : '') + '" id="enregistrer" data-a="enregistrer">' + (c.envoi ? 'Enregistrement…' : 'Enregistrer la réservation') + '</button>';
+      '<button class="enregistrer' + (pret ? ' pret' : '') + '" id="enregistrer" data-a="enregistrer">' + (c.envoi ? 'Enregistrement…' : (c.editId ? 'Enregistrer les modifications' : 'Enregistrer la réservation')) + '</button>';
     if (complet || !$('#note')) {
       $('#recap').innerHTML = '<div id="recap-haut" style="display:contents">' + haut + '</div>' +
         '<label for="note" class="etiquette">Note (facultatif)</label><textarea id="note" class="note" placeholder="Allergie, message, emballage…">' + esc(c.note) + '</textarea>' +
@@ -298,6 +310,133 @@
 
   function majPartielle() { rendreOnglets(); rendreRecap(false); }
   function majTout() { rendreEntete(); rendreOnglets(); rendreTravail(); rendreRecap(false); }
+
+
+  /* ---------------- Étape 2 : Réservations ---------------- */
+  const FILTRES = [['auj', "Aujourd'hui"], ['demain', 'Demain'], ['semaine', '7 jours'], ['avenir', 'Tout à venir'], ['passees', '30 derniers jours']];
+  const STATUTS = ['À préparer', 'Prête', 'Retirée'];
+  const CLS_STATUT = { 'À préparer': 'st-a', 'Prête': 'st-p', 'Retirée': 'st-r' };
+  S.liste = { filtre: 'semaine', q: '', items: [], charge: false, confirm: null, occupe: {} };
+  S.prod = { date: null, data: null, charge: false };
+
+  function niveauMoi() { const e = S.donnees.employes.find((x) => x.nom === S.employe); return e ? e.niveau : ''; }
+  function peutAnnuler() { const n = niveauMoi(); return n === 'Intervenant' || n === 'Gérant'; }
+  function decale(n) { const d = new Date(); d.setHours(0, 0, 0, 0); return iso(new Date(d.getTime() + n * 864e5)); }
+  function periode(f) {
+    return { auj: [decale(0), decale(0)], demain: [decale(1), decale(1)], semaine: [decale(0), decale(6)], avenir: [decale(0), decale(400)], passees: [decale(-30), decale(-1)] }[f];
+  }
+  function annulee(r) { return String(r.statut).indexOf('Annulée') === 0; }
+
+  async function chargerListe() {
+    const L = S.liste, p = periode(L.filtre);
+    L.charge = true; if (S.vue === 'reservations') rendreListe();
+    try { const r = await api('resa.lister', { du: p[0], au: p[1] }); L.items = r.reservations; if (L.filtre === 'passees') L.items.reverse(); }
+    catch (e) { toast(e.message); }
+    L.charge = false; if (S.vue === 'reservations') rendreListe();
+  }
+
+  function rendreReservations() {
+    $('#vue').innerHTML = '<div class="entete"><h1>Réservations</h1><button class="btn" data-a="rafraichir" aria-label="Actualiser">Actualiser</button><button class="btn plein" data-a="nav" data-v="nouvelle">+ Nouvelle commande</button></div>' +
+      '<div class="ligne-flex"><label for="q" class="cache">Rechercher</label><input id="q" class="champ" style="flex:1;min-width:220px;min-height:56px;font-size:18px" placeholder="Nom ou chiffres du téléphone" value="' + esc(S.liste.q) + '" autocomplete="off">' +
+      '<div id="filtres" class="ligne-flex"></div></div><div id="liste" class="liste"></div>';
+    rendreListe();
+  }
+
+  function rendreListe() {
+    const L = S.liste;
+    const f = $('#filtres'); if (!f) return;
+    f.innerHTML = FILTRES.map((x) => '<button class="puce' + (L.filtre === x[0] ? ' on' : '') + '" data-a="filtre" data-v="' + x[0] + '" style="min-height:56px">' + x[1] + '</button>').join('');
+    const q = L.q.trim().toLowerCase(), qn = chiffres(q);
+    const items = L.items.filter((r) => !q || r.nom.toLowerCase().indexOf(q) >= 0 || (qn && chiffres(r.telephone).indexOf(qn) >= 0));
+    if (L.charge && !L.items.length) { $('#liste').innerHTML = '<div class="bientot">Chargement…</div>'; return; }
+    if (!items.length) { $('#liste').innerHTML = '<div class="bientot">Aucune réservation sur cette période.</div>'; return; }
+    let h = '', jourPrec = '';
+    items.forEach((r) => {
+      if (r.date !== jourPrec) { h += '<div class="sep-jour">' + esc(libelleDate(r.date)) + '</div>'; jourPrec = r.date; }
+      const an = annulee(r), occ = L.occupe[r.id];
+      h += '<div class="resa' + (an ? ' annulee' : '') + (occ ? ' chargement' : '') + '">' +
+        '<div class="heure">' + hLabel(r.heure) + '</div>' +
+        '<div class="infos"><div class="nom">' + esc(r.nom) + ' <span>· ' + esc(r.telephone) + '</span></div>' +
+        '<div class="resume">' + esc(r.resume) + '</div>' +
+        '<div class="meta">Réf. ' + esc(r.id) + ' · prise par ' + esc(r.employe) + (r.note ? ' · <b>Note :</b> ' + esc(r.note) : '') + (an && r.annule_par ? ' · annulée par ' + esc(r.annule_par) : '') + '</div></div>';
+      if (L.confirm === r.id) {
+        h += '<span class="question">Annulation à la demande du client ?</span>' +
+          '<button class="btn danger" data-a="annuler-oui" data-v="' + r.id + '">Oui</button>' +
+          '<button class="btn danger" data-a="annuler-non" data-v="' + r.id + '">Non</button>' +
+          '<button class="btn" data-a="annuler-retour">Ne pas annuler</button>';
+      } else if (an) {
+        h += '<span class="statut st-x">' + esc(r.statut) + '</span><button class="btn" data-a="retablir" data-v="' + r.id + '">Rétablir</button>';
+      } else {
+        h += '<button class="statut ' + (CLS_STATUT[r.statut] || 'st-a') + '" data-a="statut" data-v="' + r.id + '" aria-label="Changer le statut">' + esc(r.statut) + '</button>' +
+          '<button class="btn" data-a="modifier" data-v="' + r.id + '">Modifier</button>' +
+          '<button class="corbeille grand" data-a="annuler" data-v="' + r.id + '" aria-label="Annuler la réservation">' + SVG(ICONES.corbeille, 24) + '</button>';
+      }
+      h += '</div>';
+    });
+    $('#liste').innerHTML = h;
+  }
+
+  async function actionResa(id, act, donnees, okMsg) {
+    const L = S.liste;
+    L.occupe[id] = true; rendreListe();
+    try {
+      const r = await api(act, Object.assign({ id: id, employe: S.employe }, donnees || {}));
+      if (okMsg) toast(okMsg + ((r.avertissements || []).length ? ' · ' + r.avertissements.join(' · ') : ''));
+    } catch (e) { toast(e.message); }
+    delete L.occupe[id];
+    await chargerListe();
+  }
+
+  function ouvrirModification(id) {
+    const r = S.liste.items.find((x) => x.id === id);
+    if (!r) return;
+    const c = commandeVide();
+    c.editId = r.id; c.orig = { date: r.date, heure: r.heure };
+    c.onglet = 'panier'; c.tel = chiffres(r.telephone); c.nom = r.nom; c.client = null;
+    c.date = r.date; c.autreDate = r.date > decale(6); c.heure = r.heure; c.note = r.note || '';
+    c.panier = r.lignes.map((l) => ({ id: c.nid++, famille_id: l.famille_id, type: l.type, quantite: Number(l.quantite), unite: l.unite, options: l.options || [] }));
+    S.cmd = c; S.vue = 'nouvelle'; rendre(); chargerCompte(r.date);
+  }
+
+  /* ---------------- Étape 2 : Production ---------------- */
+  function qteTexte(unites) {
+    return Object.keys(unites).map((u) => unites[u] + ' ' + u + pluriel(unites[u], u)).join(' + ');
+  }
+  async function chargerProd() {
+    const P = S.prod; if (!P.date) P.date = decale(0);
+    P.charge = true; if (S.vue === 'production') rendreProd();
+    try { P.data = await api('production', { date: P.date }); } catch (e) { toast(e.message); }
+    P.charge = false; if (S.vue === 'production') rendreProd();
+  }
+  function rendreProduction() {
+    $('#vue').innerHTML = '<div class="entete"><h1>À préparer</h1><span class="info" id="prod-info"></span><button class="btn" data-a="rafraichir">Actualiser</button></div>' +
+      '<div class="grille g7" id="prod-jours"></div><div class="corps"><section class="prod-blocs" id="prod-blocs"></section><aside class="recap" id="prod-retraits"></aside></div>';
+    rendreProd();
+  }
+  function rendreProd() {
+    const P = S.prod, D = P.data;
+    if (!$('#prod-jours')) return;
+    const jours = []; for (let i = 0; i < 7; i++) jours.push(decale(i));
+    $('#prod-jours').innerHTML = jours.map((d, i) => {
+      const dd = deIso(d), n = D && D.jours ? (D.jours[d] || 0) : '';
+      return '<button class="puce jour' + (P.date === d ? ' on' : '') + '" data-a="prod-jour" data-v="' + d + '"><b>' + (i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : JOURS_L[dd.getDay()]) + '</b><span>' + dd.getDate() + ' ' + MOIS[dd.getMonth()] + (n ? ' · ' + n + ' rés.' : '') + '</span></button>';
+    }).join('');
+    if (!D) { $('#prod-blocs').innerHTML = '<div class="bientot">Chargement…</div>'; $('#prod-retraits').innerHTML = ''; return; }
+    $('#prod-info').textContent = D.retraits.length + ' réservation' + (D.retraits.length > 1 ? 's' : '') + ' · ' + libelleDate(P.date) + (P.charge ? ' · actualisation…' : '');
+    $('#prod-blocs').innerHTML = D.blocs.length ? D.blocs.map((b) =>
+      '<div class="bloc"><div class="bloc-tete" style="background:' + esc(b.fond) + ';color:' + esc(b.texte) + '"><span>' + esc(b.nom) + '</span><span>' + esc(qteTexte(b.total)) + '</span></div>' +
+      b.lignes.map((l) => '<div class="bloc-ligne"><span>' + esc(l.type) + (l.options ? '<small> · ' + esc(l.options) + '</small>' : '') + '</span><b>' + esc(qteTexte(l.unites)) + '</b></div>').join('') + '</div>'
+    ).join('') : '<div class="bientot">Rien à préparer ce jour-là.</div>';
+    $('#prod-retraits').innerHTML = '<h2>Retraits de la journée</h2><div class="lignes">' + (D.retraits.length ? D.retraits.map((r) =>
+      '<button class="retrait" data-a="voir-resa" data-v="' + esc(r.nom) + '"><span class="h">' + hLabel(r.heure) + '</span><span class="t"><b>' + esc(r.nom) + '</b><span>' + esc(r.resume) + '</span></span><span class="statut mini ' + (CLS_STATUT[r.statut] || 'st-a') + '">' + esc(r.statut) + '</span></button>').join('')
+      : '<div class="etiquette">Aucun retrait.</div>') + '</div>';
+  }
+
+  setInterval(() => {
+    if (document.hidden || !S.donnees) return;
+    if (S.vue === 'production') chargerProd();
+    else if (S.vue === 'reservations' && !S.liste.confirm && !Object.keys(S.liste.occupe).length) chargerListe();
+  }, 60000);
 
   /* ---------------- Actions ---------------- */
   let rechercheTimer, rechercheNum = 0;
@@ -341,15 +480,16 @@
     if (E.manque.length || c.envoi) { if (E.manque.length) toast('À compléter : ' + E.manque.join(', ')); return; }
     c.envoi = true; rendreRecap(false);
     try {
-      const r = await api('resa.creer', {
-        employe: S.employe, nom: E.nom, telephone: chiffres(c.tel), date: c.date, heure: c.heure, note: c.note,
+      const r = await api(c.editId ? 'resa.modifier' : 'resa.creer', {
+        id: c.editId, employe: S.employe, nom: E.nom, telephone: chiffres(c.tel), date: c.date, heure: c.heure, note: c.note,
         lignes: c.panier.map((l) => ({ famille_id: l.famille_id, type: l.type, quantite: l.quantite, unite: l.unite, options: l.options }))
       });
       const resume = E.nom + ' · ' + libelleDate(c.date) + ' · ' + hLabel(c.heure);
-      $('#calque').innerHTML = '<div class="calque"><div class="boite" role="dialog" aria-label="Réservation enregistrée"><h2>Réservation enregistrée</h2>' +
-        '<p><strong>' + esc(resume) + '</strong><br>Réf. ' + esc(r.id) + (r.avertissements && r.avertissements.length ? '' : ' · ajoutée à Google Agenda') + '</p>' +
+      const modif = !!c.editId;
+      $('#calque').innerHTML = '<div class="calque"><div class="boite" role="dialog" aria-label="Réservation enregistrée"><h2>' + (modif ? 'Réservation modifiée' : 'Réservation enregistrée') + '</h2>' +
+        '<p><strong>' + esc(resume) + '</strong><br>Réf. ' + esc(r.id) + (r.avertissements && r.avertissements.length ? '' : (modif ? ' · agenda mis à jour' : ' · ajoutée à Google Agenda')) + '</p>' +
         (r.avertissements || []).map((a) => '<p style="color:var(--ambre);font-weight:600">' + esc(a) + '</p>').join('') +
-        '<div class="actions"><button class="btn plein" data-a="suivante">Nouvelle commande</button></div></div></div>';
+        '<div class="actions">' + (modif ? '<button class="btn plein" data-a="retour-liste">Retour aux réservations</button>' : '<button class="btn plein" data-a="suivante">Nouvelle commande</button>') + '</div></div></div>';
       S.cmd = commandeVide();
     } catch (e) {
       c.envoi = false; rendreRecap(false);
@@ -360,7 +500,29 @@
   function action(a, v, el) {
     const c = S.cmd;
     switch (a) {
-      case 'nav': S.vue = v; rendre(); break;
+      case 'nav': if (v === 'nouvelle' && c.editId) S.cmd = commandeVide(); S.vue = v; rendre(); break;
+      case 'abandonner': S.cmd = commandeVide(); S.vue = 'reservations'; rendre(); break;
+      case 'retour-liste': $('#calque').innerHTML = ''; S.vue = 'reservations'; rendre(); break;
+      case 'rafraichir': if (S.vue === 'production') chargerProd(); else chargerListe(); break;
+      case 'filtre': S.liste.filtre = v; S.liste.items = []; S.liste.confirm = null; chargerListe(); break;
+      case 'statut': {
+        const r = S.liste.items.find((x) => x.id === v); if (!r) break;
+        const avant = r.statut; r.statut = STATUTS[(STATUTS.indexOf(r.statut) + 1) % STATUTS.length]; rendreListe();
+        api('resa.statut', { id: v, statut: r.statut }).catch((e) => { r.statut = avant; rendreListe(); toast(e.message); });
+        break;
+      }
+      case 'modifier': ouvrirModification(v); break;
+      case 'annuler':
+        if (!peutAnnuler()) { toast('L’annulation est réservée aux Intervenants et au Gérant'); break; }
+        S.liste.confirm = v; rendreListe(); break;
+      case 'annuler-retour': S.liste.confirm = null; rendreListe(); break;
+      case 'annuler-oui': case 'annuler-non':
+        S.liste.confirm = null; actionResa(v, 'resa.annuler', { demandeClient: a === 'annuler-oui' }, 'Réservation annulée, retirée de l’agenda'); break;
+      case 'retablir':
+        if (!peutAnnuler()) { toast('Rétablir est réservé aux Intervenants et au Gérant'); break; }
+        actionResa(v, 'resa.retablir', {}, 'Réservation rétablie'); break;
+      case 'prod-jour': S.prod.date = v; S.prod.data = null; chargerProd(); break;
+      case 'voir-resa': S.liste.q = v; S.liste.filtre = 'avenir'; S.liste.items = []; S.vue = 'reservations'; rendre(); break;
       case 'changer-employe': S.employe = ''; localStorage.removeItem('ilbanco.employe'); rendre(); break;
       case 'choisir-employe': S.employe = v; localStorage.setItem('ilbanco.employe', v); $('#calque').innerHTML = ''; rendre(); break;
       case 'effacer': c.demandeEffacer = true; rendreEntete(); break;
@@ -422,6 +584,7 @@
   document.addEventListener('input', (e) => {
     if (e.target.id === 'nom') { S.cmd.nom = e.target.value; majPartielle(); }
     else if (e.target.id === 'note') { S.cmd.note = e.target.value; }
+    else if (e.target.id === 'q') { S.liste.q = e.target.value; rendreListe(); }
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'autre-date' && e.target.value) {

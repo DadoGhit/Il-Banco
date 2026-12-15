@@ -27,7 +27,7 @@
     alerte: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'
   };
   const NAV = [['nouvelle', 'Nouvelle'], ['production', 'Production'], ['reservations', 'Réservations'], ['clients', 'Clients'], ['catalogue', 'Catalogue'], ['reglages', 'Réglages']];
-  const ETAPES = { clients: 3, catalogue: 4, reglages: 4 };
+  const ETAPES = { catalogue: 4, reglages: 4 };
 
   let toastTimer;
   function toast(msg) {
@@ -138,6 +138,7 @@
     if (S.vue === 'nouvelle') rendreNouvelle();
     else if (S.vue === 'reservations') { rendreReservations(); chargerListe(); }
     else if (S.vue === 'production') { rendreProduction(); chargerProd(); }
+    else if (S.vue === 'clients') { rendreClients(); if (niveauMoi() === 'Gérant') chargerClients(); }
     else rendreBientot();
   }
 
@@ -438,6 +439,181 @@
     else if (S.vue === 'reservations' && !S.liste.confirm && !Object.keys(S.liste.occupe).length) chargerListe();
   }, 60000);
 
+
+  /* ---------------- Étape 3 : Clients (Gérant) ---------------- */
+  const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  S.cli = { items: [], charge: false, q: '', tri: 'fid', sel: null, fiche: null, ficheCharge: false, modal: null, form: {}, imp: null, bandeauVu: false, info: '' };
+
+  function dateCourte(dIso) { if (!dIso) return '—'; const d = deIso(dIso); return d.getDate() + ' ' + MOIS[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''); }
+
+  async function chargerClients() {
+    const C = S.cli; C.charge = true;
+    try { const r = await api('clients.lister', { employe: S.employe }); C.items = r.clients; }
+    catch (e) { toast(e.message); }
+    C.charge = false;
+    if (!C.sel && C.items.length) C.sel = triClients()[0] ? triClients()[0].id : null;
+    if (S.vue === 'clients') { rendreClientsListe(); if (C.sel && (!C.fiche || C.fiche.client.id !== C.sel)) chargerFiche(C.sel); }
+  }
+  async function chargerFiche(id) {
+    const C = S.cli; C.sel = id; C.ficheCharge = true; rendreClientsListe(); rendreFiche();
+    try { const r = await api('clients.fiche', { employe: S.employe, id: id }); if (C.sel === id) C.fiche = r; }
+    catch (e) { toast(e.message); }
+    C.ficheCharge = false; if (S.vue === 'clients') rendreFiche();
+  }
+  function triClients() {
+    const C = S.cli, q = C.q.trim().toLowerCase(), qn = chiffres(q);
+    const l = C.items.filter((c) => (!C.effaces || c.aEffacer) && (!q || c.nom.toLowerCase().indexOf(q) >= 0 || (qn && chiffres(c.telephone).indexOf(qn) >= 0)));
+    return l.sort((a, b) => C.tri === 'fid' ? b.r - a.r || a.nom.localeCompare(b.nom) : C.tri === 'rec' ? (b.derniere || b.cree_le).localeCompare(a.derniere || a.cree_le) : a.nom.localeCompare(b.nom, 'fr'));
+  }
+
+  function rendreClients() {
+    if (niveauMoi() !== 'Gérant') {
+      $('#vue').innerHTML = '<div class="entete"><h1>Clients</h1></div><div class="bientot">' + SVG(ICONES.clients, 48) + '<div>La gestion des clients est réservée au Gérant.</div><div>Changez de profil en touchant votre avatar en bas du menu.</div></div>';
+      return;
+    }
+    $('#vue').innerHTML = '<div class="entete"><h1>Clients <span class="info" id="cli-nb"></span></h1>' +
+      '<button class="btn plein" data-a="cli-nouveau">+ Nouveau client</button><button class="btn" data-a="cli-importer">Importer un fichier</button></div>' +
+      '<div id="cli-bandeau"></div>' +
+      '<div class="corps"><section class="cli-col"><div class="ligne-flex"><label for="cq" class="cache">Rechercher un client</label>' +
+      '<input id="cq" class="champ" style="flex:1;min-width:160px;min-height:56px;font-size:18px" placeholder="Nom ou téléphone" value="' + esc(S.cli.q) + '" autocomplete="off"><div id="cli-tris" class="ligne-flex"></div></div>' +
+      '<div class="cli-entetes"><span style="flex:1">Client</span><span>Réserv.</span><span>Annul.</span><span style="width:96px">Dernière</span></div>' +
+      '<div id="cli-liste" class="liste"></div></section><aside class="fiche" id="cli-fiche"></aside></div>';
+    rendreClientsListe(); rendreFiche();
+  }
+
+  function rendreClientsListe() {
+    const C = S.cli;
+    if (!$('#cli-liste')) return;
+    $('#cli-nb').textContent = C.items.length ? '· ' + C.items.length + ' fiche' + (C.items.length > 1 ? 's' : '') : '';
+    $('#cli-tris').innerHTML = [['fid', 'Plus fidèles'], ['rec', 'Récents'], ['az', 'A–Z']].map((t) => '<button class="puce' + (C.tri === t[0] ? ' on' : '') + '" style="min-height:56px" data-a="cli-tri" data-v="' + t[0] + '">' + t[1] + '</button>').join('') +
+      (C.effaces ? '<button class="puce on" style="min-height:56px;background:var(--ambre);border-color:var(--ambre)" data-a="cli-effaces-off">Effacements proches ✕</button>' : '');
+    const bientot = C.items.filter((c) => c.aEffacer);
+    $('#cli-bandeau').innerHTML = (C.info ? '<div class="info-ok" role="status">' + esc(C.info) + '</div>' : '') +
+      (bientot.length && !C.bandeauVu ? '<div class="bandeau-ligne" role="status"><span><strong>' + bientot.length + ' client' + (bientot.length > 1 ? 's seront effacés' : ' sera effacé') + ' dans les 30 jours</strong> (aucune réservation depuis 11 mois) : ' +
+        esc(bientot.slice(0, 3).map((c) => c.nom).join(', ')) + (bientot.length > 3 ? '…' : '') + '</span><button class="btn" data-a="cli-voir-effaces">Voir la liste</button><button class="btn" data-a="cli-bandeau-ok">OK</button></div>' : '');
+    const l = triClients();
+    $('#cli-liste').innerHTML = C.charge && !C.items.length ? '<div class="bientot">Chargement…</div>' : (l.length ? l.map((c) =>
+      '<button class="cli-ligne' + (c.id === C.sel ? ' on' : '') + '" data-a="cli-choisir" data-v="' + c.id + '">' +
+      '<span class="n"><b>' + esc(c.nom) + (c.aEffacer ? ' <em>effacement proche</em>' : '') + '</b><span>' + esc(c.telephone) + '</span></span>' +
+      '<span class="c">' + c.r + '</span><span class="c' + (c.ac + c.ab ? ' rouge' : ' gris') + '">' + (c.ac + c.ab) + '</span><span class="d">' + dateCourte(c.derniere) + '</span></button>').join('')
+      : '<div class="bientot">Aucun client.</div>');
+  }
+
+  function rendreFiche() {
+    const C = S.cli, el = $('#cli-fiche');
+    if (!el) return;
+    const F = C.fiche;
+    if (!C.sel) { el.innerHTML = '<div class="bientot">Choisissez un client.</div>'; return; }
+    if (!F || F.client.id !== C.sel) { el.innerHTML = '<div class="bientot">Chargement…</div>'; return; }
+    const c = F.client, item = C.items.find((x) => x.id === c.id) || { r: 0, ac: 0, ab: 0, derniere: '' };
+    const ST = { 'À préparer': 'st-a', 'Prête': 'st-p', 'Retirée': 'st-r', 'Annulée · client': 'st-ac', 'Annulée · boutique': 'st-r' };
+    el.innerHTML = '<div class="ligne-flex" style="align-items:flex-start"><div style="flex:1;min-width:0"><h2>' + esc(c.nom) + '</h2><div class="etiquette" style="font-weight:500">' + esc(c.telephone) + ' · client depuis ' + dateCourte(c.cree_le) + '</div>' +
+      (c.note ? '<div class="note-client">' + esc(c.note) + '</div>' : '') + '</div><button class="btn plein" data-a="cli-reserver">Réserver</button></div>' +
+      '<div class="tuiles"><div><b>' + item.r + '</b><span>réservations</span></div><div><b>' + (item.ac + item.ab) + '</b><span>annulations, dont ' + item.ac + ' à sa demande</span></div>' +
+      '<div><b>' + F.personnes + '</b><span>personnes (plateaux)</span></div><div><b class="petit">' + dateCourte(item.derniere) + '</b><span>dernière réservation</span></div></div>' +
+      '<div class="etiquette">Produits réservés (total, hors annulations)</div><div class="tab">' + (F.produits.length ? F.produits.map((p) =>
+        '<div class="tab-l"><span>' + esc(p.type) + '<small> · ' + esc(p.famille) + '</small></span><small>' + p.fois + ' fois</small><b>' + p.quantite + ' ' + esc(p.unite) + pluriel(p.quantite, p.unite) + '</b></div>').join('') : '<div class="etiquette" style="font-weight:500">Aucun produit pour l’instant.</div>') + '</div>' +
+      '<div class="etiquette">Historique</div><div class="tab">' + (F.historique.length ? F.historique.map((h) =>
+        '<div class="tab-l"><span class="hd">' + dateCourte(h.date) + '</span><span>' + esc(h.resume) + '</span><span class="statut mini ' + (ST[h.statut] || 'st-r') + '">' + esc(h.statut) + '</span></div>').join('') : '<div class="etiquette" style="font-weight:500">Aucune réservation.</div>') + '</div>' +
+      '<div class="ligne-flex" style="margin-top:auto;padding-top:6px"><button class="btn" style="flex:1" data-a="cli-modifier">Modifier la fiche</button><button class="btn doux-danger" style="flex:1" data-a="cli-effacer">Effacer le client</button></div>';
+  }
+
+  /* Fenêtres : nouveau / modifier / effacer / importer */
+  function fenetre(html) { $('#calque').innerHTML = '<div class="calque"><div class="boite" role="dialog">' + html + '</div></div>'; }
+  function fermer() { $('#calque').innerHTML = ''; S.cli.modal = null; S.cli.imp = null; }
+  function ouvrirFormClient(modif) {
+    const C = S.cli, c = modif && C.fiche ? C.fiche.client : { nom: '', telephone: '', note: '' };
+    C.modal = modif ? 'modifier' : 'nouveau';
+    fenetre('<h2>' + (modif ? 'Modifier la fiche' : 'Nouveau client') + '</h2>' +
+      '<label for="f-nom" class="etiquette">Nom</label><input id="f-nom" class="champ" value="' + esc(c.nom) + '" autocomplete="off">' +
+      '<label for="f-tel" class="etiquette">Téléphone</label><input id="f-tel" class="champ" inputmode="numeric" value="' + esc(c.telephone) + '" autocomplete="off" placeholder="06 00 00 00 00">' +
+      '<label for="f-note" class="etiquette">Note (facultatif)</label><input id="f-note" class="champ" value="' + esc(c.note) + '" autocomplete="off" placeholder="Allergie, préférence…">' +
+      '<div class="manque" id="f-err"></div><div class="actions"><button class="btn" data-a="cli-fermer">Annuler</button><button class="btn plein" data-a="cli-enregistrer">Enregistrer</button></div>');
+  }
+  async function enregistrerClient() {
+    const C = S.cli;
+    const d = { employe: S.employe, nom: $('#f-nom').value, telephone: $('#f-tel').value, note: $('#f-note').value };
+    if (C.modal === 'modifier') d.id = C.fiche.client.id;
+    try {
+      const r = await api('clients.enregistrer', d);
+      fermer(); C.info = d.nom.trim() + (d.id ? ' : fiche mise à jour' : ' ajouté(e) à la liste'); C.sel = r.id; C.fiche = null;
+      await chargerClients(); chargerFiche(r.id);
+    } catch (e) { $('#f-err').textContent = e.message; }
+  }
+  function demanderEffacement() {
+    const c = S.cli.fiche.client;
+    S.cli.modal = 'effacer';
+    fenetre('<h2>Effacer ' + esc(c.nom) + ' ?</h2><p>La fiche est supprimée. Ses anciennes réservations restent dans les statistiques sous le nom « Client effacé », sans nom ni téléphone.</p>' +
+      '<div class="manque" id="f-err"></div><div class="actions"><button class="btn" data-a="cli-fermer">Non</button><button class="btn danger" data-a="cli-effacer-oui">Oui, effacer</button></div>');
+  }
+  async function effacerClient() {
+    const C = S.cli, c = C.fiche.client;
+    try { await api('clients.effacer', { employe: S.employe, id: c.id }); fermer(); C.info = c.nom + ' a été effacé(e)'; C.sel = null; C.fiche = null; chargerClients(); }
+    catch (e) { $('#f-err').textContent = e.message; }
+  }
+
+  /* Import : Excel ou CSV, 2 colonnes (nom, téléphone), sans en-tête */
+  function normTel(v) {
+    let t = chiffres(v);
+    if (t.indexOf('0033') === 0) t = '0' + t.slice(4);
+    else if (t.indexOf('33') === 0 && t.length === 11) t = '0' + t.slice(2);
+    if (t.length === 9) t = '0' + t; // Excel efface souvent le 0 du début
+    return t;
+  }
+  function lireCsv(texte) {
+    const lignes = texte.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
+    const sep = [';', '\t', ','].find((s) => lignes.length && lignes[0].indexOf(s) >= 0) || ';';
+    return lignes.map((l) => l.split(sep).map((x) => x.trim().replace(/^"(.*)"$/, '$1')));
+  }
+  function chargerScript(url) {
+    return new Promise((ok, ko) => { if (window.XLSX) return ok(); const s = document.createElement('script'); s.src = url; s.onload = () => ok(); s.onerror = () => ko(new Error('Lecture Excel indisponible (connexion ?) : enregistrez le fichier en CSV')); document.head.appendChild(s); });
+  }
+  async function lireFichier(f) {
+    if (/\.(csv|txt)$/i.test(f.name)) {
+      const buf = await f.arrayBuffer();
+      let txt = new TextDecoder('utf-8').decode(buf);
+      if (txt.indexOf('�') >= 0) txt = new TextDecoder('windows-1252').decode(buf);
+      return lireCsv(txt);
+    }
+    await chargerScript(XLSX_URL);
+    const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' });
+    return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+  }
+  function ouvrirImport() {
+    S.cli.modal = 'importer'; S.cli.imp = null;
+    fenetre('<h2>Importer des clients</h2><label class="depot"><input type="file" id="f-fichier" accept=".xlsx,.xls,.csv,.txt" class="cache"><b>Choisir un fichier</b><span>Excel (.xlsx) ou CSV · colonne A = nom, colonne B = téléphone, sans en-tête</span></label>' +
+      '<div id="imp-apercu"></div><div class="manque" id="f-err"></div><div class="actions"><button class="btn" data-a="cli-fermer">Annuler</button><button class="btn plein" id="imp-ok" data-a="cli-import-ok" disabled style="opacity:.5">Importer</button></div>');
+  }
+  async function analyserImport(f) {
+    $('#imp-apercu').innerHTML = '<p>Lecture de ' + esc(f.name) + '…</p>';
+    try {
+      const lignes = await lireFichier(f);
+      const valides = [], invalides = [];
+      lignes.forEach((l, i) => {
+        const nom = String(l[0] || '').trim(), tel = normTel(l[1]);
+        if (!nom && !tel) return;
+        if (i === 0 && !/\d/.test(String(l[1] || ''))) return; // en-tête éventuel
+        if (nom && tel.length === 10) valides.push({ nom: nom, telephone: tel }); else invalides.push(nom || String(l[1] || ''));
+      });
+      S.cli.imp = valides;
+      $('#imp-apercu').innerHTML = '<div class="resume-imp"><b>' + esc(f.name) + '</b><br><strong>' + valides.length + ' client' + (valides.length > 1 ? 's' : '') + ' lisible' + (valides.length > 1 ? 's' : '') + '</strong>' +
+        (valides.length ? ' — par exemple ' + esc(valides.slice(0, 2).map((v) => v.nom + ' (' + parDeux(v.telephone) + ')').join(', ')) : '') +
+        (invalides.length ? '<br>' + invalides.length + ' ligne' + (invalides.length > 1 ? 's ignorées' : ' ignorée') + ' (nom ou numéro manquant) : ' + esc(invalides.slice(0, 3).join(', ')) + (invalides.length > 3 ? '…' : '') : '') +
+        '<br>Les numéros déjà présents dans la liste seront ignorés.</div>';
+      const b = $('#imp-ok'); if (valides.length) { b.disabled = false; b.style.opacity = 1; }
+    } catch (e) { $('#imp-apercu').innerHTML = ''; $('#f-err').textContent = e.message; }
+  }
+  async function confirmerImport() {
+    const C = S.cli; if (!C.imp || !C.imp.length) return;
+    const b = $('#imp-ok'); b.disabled = true; b.textContent = 'Import…';
+    try {
+      const r = await api('clients.importer', { employe: S.employe, clients: C.imp });
+      fermer(); C.info = r.ajoutes + ' client' + (r.ajoutes > 1 ? 's importés' : ' importé') + (r.doublons ? ' · ' + r.doublons + ' déjà présent' + (r.doublons > 1 ? 's' : '') + ' ignoré' + (r.doublons > 1 ? 's' : '') : '') + (r.invalides ? ' · ' + r.invalides + ' invalide(s)' : '');
+      chargerClients();
+    } catch (e) { $('#f-err').textContent = e.message; b.disabled = false; b.textContent = 'Importer'; }
+  }
+  document.addEventListener('change', (e) => { if (e.target.id === 'f-fichier' && e.target.files[0]) analyserImport(e.target.files[0]); });
+
   /* ---------------- Actions ---------------- */
   let rechercheTimer, rechercheNum = 0;
   function chercherClients() {
@@ -521,6 +697,25 @@
       case 'retablir':
         if (!peutAnnuler()) { toast('Rétablir est réservé aux Intervenants et au Gérant'); break; }
         actionResa(v, 'resa.retablir', {}, 'Réservation rétablie'); break;
+      case 'cli-nouveau': ouvrirFormClient(false); break;
+      case 'cli-modifier': ouvrirFormClient(true); break;
+      case 'cli-enregistrer': enregistrerClient(); break;
+      case 'cli-effacer': demanderEffacement(); break;
+      case 'cli-effacer-oui': effacerClient(); break;
+      case 'cli-importer': ouvrirImport(); break;
+      case 'cli-import-ok': confirmerImport(); break;
+      case 'cli-fermer': fermer(); break;
+      case 'cli-tri': S.cli.tri = v; rendreClientsListe(); break;
+      case 'cli-choisir': S.cli.info = ''; chargerFiche(v); break;
+      case 'cli-voir-effaces': S.cli.effaces = true; S.cli.bandeauVu = true; S.cli.q = ''; if ($('#cq')) $('#cq').value = ''; rendreClientsListe(); break;
+      case 'cli-effaces-off': S.cli.effaces = false; rendreClientsListe(); break;
+      case 'cli-bandeau-ok': S.cli.bandeauVu = true; rendreClientsListe(); break;
+      case 'cli-reserver': {
+        const f = S.cli.fiche.client, it = S.cli.items.find((x) => x.id === f.id) || { r: 0 };
+        S.cmd = commandeVide(); S.cmd.client = { id: f.id, nom: f.nom, telephone: f.telephone, nb: it.r };
+        S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.onglet = 'retrait';
+        S.vue = 'nouvelle'; rendre(); break;
+      }
       case 'prod-jour': S.prod.date = v; S.prod.data = null; chargerProd(); break;
       case 'voir-resa': S.liste.q = v; S.liste.filtre = 'avenir'; S.liste.items = []; S.vue = 'reservations'; rendre(); break;
       case 'changer-employe': S.employe = ''; localStorage.removeItem('ilbanco.employe'); rendre(); break;
@@ -585,6 +780,7 @@
     if (e.target.id === 'nom') { S.cmd.nom = e.target.value; majPartielle(); }
     else if (e.target.id === 'note') { S.cmd.note = e.target.value; }
     else if (e.target.id === 'q') { S.liste.q = e.target.value; rendreListe(); }
+    else if (e.target.id === 'cq') { S.cli.q = e.target.value; rendreClientsListe(); }
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'autre-date' && e.target.value) {

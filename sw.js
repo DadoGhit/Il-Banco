@@ -1,5 +1,5 @@
 /* Il Banco by Salute! — service worker : garde l'interface en cache, jamais les données. */
-const VERSION = 'ilbanco-v1.9';
+const VERSION = 'ilbanco-v1.10';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png', 'icons/favicon-48.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

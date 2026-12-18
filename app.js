@@ -480,7 +480,7 @@
     const jours = []; for (let i = 0; i < 7; i++) jours.push(decale(i));
     $('#prod-jours').innerHTML = jours.map((d, i) => {
       const dd = deIso(d), n = D && D.jours ? (D.jours[d] || 0) : '';
-      return '<button class="puce jour' + (P.date === d ? ' on' : '') + '" data-a="prod-jour" data-v="' + d + '"><b>' + (i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : JOURS_L[dd.getDay()]) + '</b><span>' + dd.getDate() + ' ' + MOIS[dd.getMonth()] + (n ? ' · ' + n + ' rés.' : '') + '</span></button>';
+      return '<button class="puce jour' + (P.date === d ? ' on' : '') + (n ? ' avec-resa' : '') + '" data-a="prod-jour" data-v="' + d + '"><b>' + (i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : JOURS_L[dd.getDay()]) + '</b><span>' + dd.getDate() + ' ' + MOIS[dd.getMonth()] + (n ? ' · ' + n + ' rés.' : '') + '</span></button>';
     }).join('');
     if (!D) { $('#prod-blocs').innerHTML = '<div class="bientot">Chargement…</div>'; $('#prod-retraits').innerHTML = ''; return; }
     $('#prod-info').textContent = D.retraits.length + ' réservation' + (D.retraits.length > 1 ? 's' : '') + ' · ' + libelleDate(P.date) + (P.charge ? ' · actualisation…' : '');

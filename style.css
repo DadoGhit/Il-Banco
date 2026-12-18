@@ -317,3 +317,4 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 #prod-retraits{width:400px}
 .affichage.sans{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:900px){#prod-retraits{width:auto}}
+.boite .note-rappel{background:var(--ambre-c);border-radius:10px;padding:10px 12px;font-style:italic;max-height:30vh;overflow:auto}

@@ -70,7 +70,7 @@
   };
   function commandeVide() {
     return { onglet: 'client', fam: null, pend: null, panier: [], nid: 1, tel: '', client: null, suggestions: [], recherche: false,
-      nom: '', date: null, autreDate: false, heure: null, garder: false, compte: {}, compteDate: null, note: '', envoi: false };
+      nom: '', sansTel: false, demandeVide: false, date: null, autreDate: false, heure: null, garder: false, compte: {}, compteDate: null, note: '', envoi: false };
   }
   S.cmd = commandeVide();
 
@@ -120,6 +120,13 @@
     return u.split(' ').map((m) => { if (m === 'de' || m === 'd’' || /^\d/.test(m)) fini = true; return fini || /[sxz.]$/.test(m) ? m : m + 's'; }).join(' ');
   }
 
+  /** Lignes de commande lisibles : « Tiramisù · 1 plaque », options comprises. */
+  function htmlLignes(r, sep) {
+    if (!r.lignes || !r.lignes.length) return r.note ? '<span class="sans-panier">Aucun produit : voir la note</span>' : esc(r.resume || '');
+    return r.lignes.map((l) => '<span class="lp">' + esc((PREFIXES[l.famille_id] || '') + l.type) + (l.options && l.options.length ? ' <i>(' + esc(l.options.join(', ')) + ')</i>' : '') +
+      ' · <b>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + '</b></span>').join(sep);
+  }
+
   function compteDe(v) {
     const c = S.cmd;
     const n = c.compte[v] || 0;
@@ -128,7 +135,8 @@
   function etat() {
     const c = S.cmd;
     const nom = c.client ? c.client.nom : c.nom.trim();
-    const telOk = chiffres(c.tel).length === 10;
+    const telOk = c.sansTel || chiffres(c.tel).length === 10;
+    const noteOk = !!(c.note || '').trim();
     const nb = c.heure ? compteDe(c.heure) : 0;
     const seuil = S.donnees.reglages.seuil_alerte;
     const conflit = !!(c.date && c.heure && c.compteDate === c.date && nb > seuil && !c.garder);
@@ -137,9 +145,9 @@
     if (!telOk) manque.push('téléphone (10 chiffres)');
     if (!c.date) manque.push('date');
     if (!c.heure) manque.push('heure');
-    if (!c.panier.length) manque.push('au moins un produit');
+    if (!c.panier.length && !noteOk) manque.push('au moins un produit (ou une note)');
     return { nom, telOk, nb, seuil, conflit, manque,
-      client: !!nom && telOk, retrait: !!(c.date && c.heure), panier: c.panier.length > 0 };
+      client: !!nom && telOk, retrait: !!(c.date && c.heure), panier: c.panier.length > 0 || noteOk, noteOk };
   }
 
   function libelleDate(dIso) {
@@ -215,9 +223,9 @@
 
   function rendreOnglets() {
     const c = S.cmd, E = etat();
-    const resumeClient = E.nom && E.telOk ? E.nom : (E.nom ? E.nom + ' · tél. ?' : (E.telOk ? parDeux(chiffres(c.tel)) + ' · nom ?' : '— à saisir'));
+    const resumeClient = E.nom && E.telOk ? E.nom + (c.sansTel ? ' · sans tél.' : '') : (E.nom ? E.nom + ' · tél. ?' : (E.telOk ? parDeux(chiffres(c.tel)) + ' · nom ?' : '— à saisir'));
     const resumeRetrait = c.date ? libelleDate(c.date) + ' · ' + (c.heure ? hLabel(c.heure) : 'heure ?') : '— à saisir';
-    const resumePanier = c.panier.length ? c.panier.length + ' article' + (c.panier.length > 1 ? 's' : '') : '— vide';
+    const resumePanier = c.panier.length ? c.panier.length + ' article' + (c.panier.length > 1 ? 's' : '') : (E.noteOk ? 'vide · note seule' : '— vide');
     const def = [['client', 'Client', resumeClient, E.client], ['retrait', 'Retrait', resumeRetrait, E.retrait], ['panier', 'Panier', resumePanier, E.panier]];
     $('#onglets').innerHTML = def.map((d, i) => {
       const charge = d[0] === 'retrait' && E.conflit;
@@ -246,7 +254,9 @@
   function rendreSuggestions() { const el = $('#sugg'); if (el) el.innerHTML = htmlSuggestions(); }
   function htmlColClient() {
     const c = S.cmd, t = chiffres(c.tel);
-    let h = '<div class="etiquette">Téléphone</div><div class="affichage">' + (t ? parDeux(t) : '06 __ __ __ __') + '</div>';
+    let h = '<div class="etiquette">Téléphone</div><div class="ligne-flex tel-ligne"><div class="affichage' + (c.sansTel ? ' sans' : '') + '">' +
+      (c.sansTel ? 'Sans téléphone' : (t ? parDeux(t) : '<span class="vide">Tapez le numéro</span>')) + '</div>' +
+      '<button class="btn' + (c.sansTel ? ' plein' : '') + '" data-a="sans-tel" aria-pressed="' + !!c.sansTel + '">' + (c.sansTel ? 'Saisir un numéro' : 'Sans téléphone') + '</button></div>';
     if (!c.client) {
       h += '<label for="nom" class="etiquette">Nom du client : tapez-le pour retrouver un client connu, ou pour en créer un nouveau</label>' +
         '<input id="nom" class="champ" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Nom (ex. Dupont)" value="' + esc(c.nom) + '">';
@@ -260,10 +270,11 @@
     else if (c.recherche) titre = 'Recherche…';
     else if (c.suggestions.length) titre = 'Clients trouvés · touchez pour choisir';
     else if (c.modeRecherche === 'tel' && t.length >= 2) titre = t.length === 10 ? 'Numéro inconnu : nouveau client, tapez son nom' : 'Aucun client avec ce début de numéro';
+    else if (c.sansTel && n.length >= 2) titre = 'Nouveau client sans téléphone (ou choisissez un client connu en tapant son nom)';
     else if (c.modeRecherche === 'nom' && n.length >= 2) titre = 'Aucun client à ce nom : nouveau client, tapez son numéro';
     else titre = 'Tapez le numéro ou le nom : les clients connus apparaissent';
     const liste = c.client ? [c.client] : c.suggestions;
-    return '<div class="etiquette">' + titre + '</div>' + liste.map((s, i) => '<button class="suggestion' + (c.client && c.client.id === s.id ? ' on' : '') + '" data-a="choisir-client" data-v="' + i + '"' + (c.client ? ' disabled' : '') + '><b>' + esc(s.nom) + '</b><span>' + esc(s.telephone) + ' · ' + (s.nb || 0) + ' réservation' + (s.nb > 1 ? 's' : '') + '</span></button>').join('');
+    return '<div class="etiquette">' + titre + '</div>' + liste.map((s, i) => '<button class="suggestion' + (c.client && c.client.id === s.id ? ' on' : '') + '" data-a="choisir-client" data-v="' + i + '"' + (c.client ? ' disabled' : '') + '><b>' + esc(s.nom) + '</b><span>' + esc(s.telephone || 'sans téléphone') + ' · ' + (s.nb || 0) + ' réservation' + (s.nb > 1 ? 's' : '') + '</span></button>').join('');
   }
 
   function htmlRetrait() {
@@ -338,12 +349,15 @@
     const c = S.cmd, E = etat();
     const retrait = c.date ? libelleDate(c.date) + (c.heure ? ' · ' + hLabel(c.heure) : ' · heure ?') : '— à saisir';
     const pret = E.manque.length === 0 && !c.envoi;
-    const haut = '<h2>Récapitulatif</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '') +
+    const haut = '<h2>Récapitulatif</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (c.sansTel ? ' · sans téléphone' : (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '')) +
       '<br><span>Retrait · </span><strong>' + esc(retrait) + '</strong></div>' +
       (E.conflit ? '<button class="alerte-recap" data-a="voir-conflit">' + SVG(ICONES.alerte, 20) + '<span><b>Créneau chargé</b> · déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + '. Toucher pour voir les autres heures.</span></button>' : '') +
       '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
         '<button class="corbeille" data-a="retirer" data-v="' + l.id + '" aria-label="Retirer la ligne">' + SVG(ICONES.corbeille, 22) + '</button></div>').join('') : '<div class="etiquette">Panier vide</div>') + '</div>';
-    const bas = '<div class="manque" id="manque">' + (E.manque.length ? 'À compléter : ' + E.manque.join(', ') : '') + '</div>' +
+    const bas = c.demandeVide
+      ? '<div class="question-vide" role="alertdialog"><b>Le panier est vide.</b> Valider la commande avec la note seule ?' +
+        '<div class="ligne-flex"><button class="btn" data-a="vide-non">Non</button><button class="btn plein" data-a="vide-oui">Oui</button></div></div>'
+      : '<div class="manque" id="manque">' + (E.manque.length ? 'À compléter : ' + E.manque.join(', ') : '') + '</div>' +
       '<button class="enregistrer' + (pret ? ' pret' : '') + '" id="enregistrer" data-a="enregistrer">' + (c.envoi ? 'Enregistrement…' : (c.editId ? 'Enregistrer les modifications' : 'Enregistrer la réservation')) + '</button>';
     if (complet || !$('#note')) {
       $('#recap').innerHTML = '<div id="recap-haut" style="display:contents">' + haut + '</div>' +
@@ -383,7 +397,7 @@
   }
 
   function rendreReservations() {
-    $('#vue').innerHTML = '<div class="entete"><h1>Réservations</h1><button class="btn" data-a="rafraichir" aria-label="Actualiser">Actualiser</button><button class="btn plein" data-a="nav" data-v="nouvelle">+ Nouvelle commande</button></div>' +
+    $('#vue').innerHTML = '<div class="entete"><h1>Réservations</h1><button class="btn" data-a="rafraichir" aria-label="Actualiser">Actualiser</button><button class="btn plein" data-a="nouvelle-directe">+ Nouvelle commande</button></div>' +
       '<div class="ligne-flex"><label for="q" class="cache">Rechercher</label><input id="q" class="champ" style="flex:1;min-width:220px;min-height:56px;font-size:18px" placeholder="Nom ou chiffres du téléphone" value="' + esc(S.liste.q) + '" autocomplete="off">' +
       '<div id="filtres" class="ligne-flex"></div></div><div id="liste" class="liste"></div>';
     rendreListe();
@@ -403,8 +417,8 @@
       const an = annulee(r), occ = L.occupe[r.id];
       h += '<div class="resa' + (an ? ' annulee' : '') + (occ ? ' chargement' : '') + '">' +
         '<div class="heure">' + hLabel(r.heure) + '</div>' +
-        '<div class="infos"><div class="nom">' + esc(r.nom) + ' <span>· ' + esc(r.telephone) + '</span></div>' +
-        '<div class="resume">' + esc(r.resume) + '</div>' +
+        '<div class="infos"><div class="nom">' + esc(r.nom) + ' <span>· ' + esc(r.telephone || 'sans téléphone') + '</span></div>' +
+        '<div class="resume">' + htmlLignes(r, '<span class="sep"> + </span>') + '</div>' +
         '<div class="meta">Réf. ' + esc(r.id) + ' · prise par ' + esc(r.employe) + (r.note ? ' · <b>Note :</b> ' + esc(r.note) : '') + (an && r.annule_par ? ' · annulée par ' + esc(r.annule_par) : '') + '</div></div>';
       if (L.confirm === r.id) {
         h += '<span class="question">Annulation à la demande du client ?</span>' +
@@ -439,7 +453,7 @@
     if (!r) return;
     const c = commandeVide();
     c.editId = r.id; c.orig = { date: r.date, heure: r.heure };
-    c.onglet = 'panier'; c.tel = chiffres(r.telephone); c.nom = r.nom; c.client = null;
+    c.onglet = 'panier'; c.tel = chiffres(r.telephone); c.sansTel = !c.tel; c.nom = r.nom; c.client = null;
     c.date = r.date; c.autreDate = r.date > decale(6); c.heure = r.heure; c.note = r.note || '';
     c.panier = r.lignes.map((l) => ({ id: c.nid++, famille_id: l.famille_id, type: l.type, quantite: Number(l.quantite), unite: l.unite, options: l.options || [] }));
     S.cmd = c; S.vue = 'nouvelle'; rendre(); chargerCompte(r.date);
@@ -475,7 +489,7 @@
       b.lignes.map((l) => '<div class="bloc-ligne"><span>' + esc(l.type) + (l.options ? '<small> · ' + esc(l.options) + '</small>' : '') + '</span><b>' + esc(qteTexte(l.unites)) + '</b></div>').join('') + '</div>'
     ).join('') : '<div class="bientot">Rien à préparer ce jour-là.</div>';
     $('#prod-retraits').innerHTML = '<h2>Retraits de la journée</h2><div class="lignes">' + (D.retraits.length ? D.retraits.map((r) =>
-      '<button class="retrait" data-a="voir-resa" data-v="' + esc(r.nom) + '"><span class="h">' + hLabel(r.heure) + '</span><span class="t"><b>' + esc(r.nom) + '</b><span>' + esc(r.resume) + '</span></span><span class="statut mini ' + (CLS_STATUT[r.statut] || 'st-a') + '">' + esc(r.statut) + '</span></button>').join('')
+      '<button class="retrait" data-a="voir-resa" data-v="' + esc(r.nom) + '"><span class="h">' + hLabel(r.heure) + '</span><span class="t"><b>' + esc(r.nom) + '</b><span class="lignes-prod">' + htmlLignes(r, '') + '</span>' + (r.note ? '<span class="note-prod">Note : ' + esc(r.note) + '</span>' : '') + '</span><span class="statut mini ' + (CLS_STATUT[r.statut] || 'st-a') + '">' + esc(r.statut) + '</span></button>').join('')
       : '<div class="etiquette">Aucun retrait.</div>') + '</div>';
   }
 
@@ -1081,10 +1095,17 @@
   async function enregistrer() {
     const c = S.cmd, E = etat();
     if (E.manque.length || c.envoi) { if (E.manque.length) toast('À compléter : ' + E.manque.join(', ')); return; }
+    if (!c.panier.length && !c.confirmeVide) {
+      $('#calque').innerHTML = '<div class="calque"><div class="boite" role="alertdialog" aria-label="Panier vide"><h2>Le panier est vide</h2>' +
+        '<p>Valider la commande avec la note seule ?</p><p class="note-rappel">« ' + esc(c.note.trim()) + ' »</p>' +
+        '<div class="actions"><button class="btn" data-a="vide-non">Non, revenir</button><button class="btn plein" data-a="vide-oui">Oui, valider</button></div></div></div>';
+      return;
+    }
+    c.demandeVide = false;
     c.envoi = true; rendreRecap(false);
     try {
       const r = await api(c.editId ? 'resa.modifier' : 'resa.creer', {
-        id: c.editId, employe: S.employe, nom: E.nom, telephone: chiffres(c.tel), date: c.date, heure: c.heure, note: c.note,
+        id: c.editId, employe: S.employe, nom: E.nom, telephone: c.sansTel ? '' : chiffres(c.tel), sansTel: !!c.sansTel, date: c.date, heure: c.heure, note: c.note,
         lignes: c.panier.map((l) => ({ famille_id: l.famille_id, type: l.type, quantite: l.quantite, unite: l.unite, options: l.options }))
       });
       const resume = E.nom + ' · ' + libelleDate(c.date) + ' · ' + hLabel(c.heure);
@@ -1095,7 +1116,7 @@
         '<div class="actions">' + (modif ? '<button class="btn plein" data-a="retour-liste">Retour aux réservations</button>' : '<button class="btn plein" data-a="suivante">Nouvelle commande</button>') + '</div></div></div>';
       S.cmd = commandeVide();
     } catch (e) {
-      c.envoi = false; rendreRecap(false);
+      c.envoi = false; c.confirmeVide = false; rendreRecap(false);
       toast('Non enregistrée : ' + e.message);
     }
   }
@@ -1114,7 +1135,8 @@
       return;
     }
     switch (a) {
-      case 'nav': if (v === 'nouvelle' && c.editId) S.cmd = commandeVide(); if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
+      case 'nouvelle-directe': if (c.editId) S.cmd = commandeVide(); S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; S.vue = 'nouvelle'; rendre(); break;
+      case 'nav': if (v === 'nouvelle') { if (c.editId) S.cmd = commandeVide(); S.employe = ''; } if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
       case 'abandonner': S.cmd = commandeVide(); S.vue = 'reservations'; rendre(); break;
       case 'retour-liste': $('#calque').innerHTML = ''; S.vue = 'reservations'; rendre(); break;
       case 'rafraichir': if (S.vue === 'production') chargerProd(); else chargerListe(); break;
@@ -1151,7 +1173,7 @@
       case 'cli-reserver': {
         const f = S.cli.fiche.client, it = S.cli.items.find((x) => x.id === f.id) || { r: 0 };
         S.cmd = commandeVide(); S.cmd.client = { id: f.id, nom: f.nom, telephone: f.telephone, nb: it.r };
-        S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.onglet = 'retrait';
+        S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.sansTel = !S.cmd.tel; S.cmd.onglet = 'retrait';
         S.acces = null; S.vue = 'nouvelle'; rendre(); break;
       }
       case 'prod-jour': S.prod.date = v; S.prod.data = null; chargerProd(); break;
@@ -1163,14 +1185,18 @@
       case 'effacer-oui': S.cmd = commandeVide(); rendreNouvelle(); break;
       case 'suivante': $('#calque').innerHTML = ''; rendreNouvelle(); break;
       case 'onglet': c.onglet = v; rendreOnglets(); rendreTravail(); break;
+      case 'sans-tel': c.sansTel = !c.sansTel; c.tel = ''; c.client = null; c.suggestions = []; rendreColClient(); if (!c.sansTel && (c.nom || '').trim().length >= 2) chercherClients('nom'); majPartielle(); break;
+      case 'vide-oui': $('#calque').innerHTML = ''; c.confirmeVide = true; enregistrer(); break;
+      case 'vide-non': $('#calque').innerHTML = ''; break;
       case 'touche': {
+        c.sansTel = false;
         let t = chiffres(c.tel);
         if (v === '⌫') t = t.slice(0, -1); else if (v === 'C') t = ''; else if (t.length < 10) t += v;
         c.tel = t; c.client = null; rendreColClient(); chercherClients('tel'); majPartielle(); break;
       }
       case 'choisir-client': {
         const s = c.suggestions[Number(v)]; if (!s) break;
-        c.client = s; c.tel = chiffres(s.telephone); c.nom = ''; rendreTravail(); majPartielle(); break;
+        c.client = s; c.tel = chiffres(s.telephone); c.sansTel = !c.tel; c.nom = ''; rendreTravail(); majPartielle(); break;
       }
       case 'jour': choisirDate(v, false); break;
       case 'heure': c.heure = v; c.garder = false; rendreTravail(); majPartielle(); signalerConflit(); break;
@@ -1223,7 +1249,7 @@
   });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'nom') { S.cmd.nom = e.target.value; if (!S.cmd.client) chercherClients('nom'); majPartielle(); }
-    else if (e.target.id === 'note') { S.cmd.note = e.target.value; }
+    else if (e.target.id === 'note') { const avant = etat(); S.cmd.note = e.target.value; const apres = etat(); if (avant.manque.join() !== apres.manque.join() || avant.panier !== apres.panier || S.cmd.demandeVide) { S.cmd.demandeVide = false; rendreOnglets(); rendreRecap(false); } }
     else if (e.target.id === 'q') { S.liste.q = e.target.value; rendreListe(); }
     else if (e.target.id === 'cq') { S.cli.q = e.target.value; rendreClientsListe(); }
   });

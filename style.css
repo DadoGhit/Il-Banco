@@ -296,3 +296,25 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 .alerte-recap{display:flex;gap:8px;align-items:flex-start;text-align:left;background:var(--ambre-c);border:2px solid var(--ambre-b);color:var(--ambre);border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;line-height:1.35;cursor:pointer}
 .alerte-recap svg{flex-shrink:0;margin-top:1px}
 .g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+/* Téléphone : bouton « Sans téléphone » à côté de l'affichage */
+.tel-ligne{flex-wrap:nowrap}
+.tel-ligne .affichage{flex:1;min-width:0}
+.tel-ligne .btn{min-height:64px;white-space:nowrap}
+.affichage .vide{color:#A8A296;font-weight:500;font-size:20px;letter-spacing:0}
+.affichage.sans{border-color:var(--bord);color:var(--doux);font-size:22px;letter-spacing:0}
+/* Panier vide : demande de confirmation */
+.question-vide{background:var(--ambre-c);border:2px solid var(--ambre-b);border-radius:12px;padding:12px;font-size:15px;line-height:1.4;color:var(--encre);display:flex;flex-direction:column;gap:10px}
+.question-vide .ligne-flex .btn{flex:1}
+/* Détail des produits (Réservations, Production) */
+.resa .resume .lp b{white-space:nowrap}
+.resa .resume .sep{color:var(--doux)}
+.sans-panier{font-style:italic;color:var(--ambre)}
+.retrait .t .lignes-prod{display:flex;flex-direction:column;gap:1px;color:var(--encre);font-size:14px;margin-top:2px}
+.retrait .t .lignes-prod .lp{display:block;color:var(--encre);font-size:14px}
+.retrait .t .lignes-prod i{color:var(--doux)}
+.retrait .t .note-prod{display:block;color:var(--ambre);font-size:13px;margin-top:2px}
+.retrait .t .lp b{display:inline;font-size:14px}
+#prod-retraits{width:400px}
+.affichage.sans{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){#prod-retraits{width:auto}}
+.boite .note-rappel{background:var(--ambre-c);border-radius:10px;padding:10px 12px;font-style:italic;max-height:30vh;overflow:auto}

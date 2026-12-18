@@ -1095,12 +1095,7 @@
   async function enregistrer() {
     const c = S.cmd, E = etat();
     if (E.manque.length || c.envoi) { if (E.manque.length) toast('À compléter : ' + E.manque.join(', ')); return; }
-    if (!c.panier.length && !c.confirmeVide) {
-      $('#calque').innerHTML = '<div class="calque"><div class="boite" role="alertdialog" aria-label="Panier vide"><h2>Le panier est vide</h2>' +
-        '<p>Valider la commande avec la note seule ?</p><p class="note-rappel">« ' + esc(c.note.trim()) + ' »</p>' +
-        '<div class="actions"><button class="btn" data-a="vide-non">Non, revenir</button><button class="btn plein" data-a="vide-oui">Oui, valider</button></div></div></div>';
-      return;
-    }
+    if (!c.panier.length && !c.confirmeVide) { c.demandeVide = true; rendreRecap(false); return; }
     c.demandeVide = false;
     c.envoi = true; rendreRecap(false);
     try {
@@ -1186,8 +1181,8 @@
       case 'suivante': $('#calque').innerHTML = ''; rendreNouvelle(); break;
       case 'onglet': c.onglet = v; rendreOnglets(); rendreTravail(); break;
       case 'sans-tel': c.sansTel = !c.sansTel; c.tel = ''; c.client = null; c.suggestions = []; rendreColClient(); if (!c.sansTel && (c.nom || '').trim().length >= 2) chercherClients('nom'); majPartielle(); break;
-      case 'vide-oui': $('#calque').innerHTML = ''; c.confirmeVide = true; enregistrer(); break;
-      case 'vide-non': $('#calque').innerHTML = ''; break;
+      case 'vide-oui': c.confirmeVide = true; c.demandeVide = false; enregistrer(); break;
+      case 'vide-non': c.demandeVide = false; rendreRecap(false); break;
       case 'touche': {
         c.sansTel = false;
         let t = chiffres(c.tel);

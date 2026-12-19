@@ -170,10 +170,27 @@
   /* ---------------- Rendu : rail ---------------- */
   function rendreRail() {
     const e = S.donnees ? S.donnees.employes.find((x) => x.nom === S.employe) : null;
-    $('#rail').innerHTML = '<div class="logo"><img src="icons/icon-192.png" alt="" width="56" height="56"><span>Il Banco<br>by Salute!</span></div>' +
+    $('#rail').innerHTML =
+      (e ? '<button class="moi" data-a="changer-employe" aria-label="Utilisateur : ' + esc(e.nom) + '. Toucher pour changer"><span class="avatar" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span><b>' + esc(e.nom) + '</b><span class="changer">changer</span></button>' : '') +
       NAV.map((n) => '<button class="nav' + (S.vue === n[0] ? ' actif' : '') + '" data-a="nav" data-v="' + n[0] + '">' + SVG(ICONES[n[0]]) + n[1] + '</button>').join('') +
       '<div class="espace"></div>' +
-      (e ? '<button class="moi" data-a="changer-employe" aria-label="Changer d’employé"><span class="avatar" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span>' + esc(e.nom) + '</button>' : '');
+      '<div class="logo"><img src="icons/icon-192.png" alt="" width="56" height="56"><span>Il Banco<br>by Salute!</span></div>';
+  }
+
+  /** Une commande est en cours dès qu'il y a un nom, un téléphone, un produit, une date ou une note (ou une modification ouverte). */
+  function commandeEnCours() {
+    const c = S.cmd;
+    return !!(c && (c.editId || (c.nom || '').trim() || chiffres(c.tel) || c.client || c.sansTel || c.panier.length || c.date || (c.note || '').trim()));
+  }
+  function avertirCommandeEnCours() {
+    const c = S.cmd, E = etat();
+    const qui = E.nom || (chiffres(c.tel) ? parDeux(chiffres(c.tel)) : '');
+    const detail = [qui, c.panier.length ? c.panier.length + ' article' + (c.panier.length > 1 ? 's' : '') : '', c.date ? libelleDate(c.date) + (c.heure ? ' · ' + hLabel(c.heure) : '') : ''].filter(Boolean).join(' · ');
+    $('#calque').innerHTML = '<div class="calque"><div class="boite" role="alertdialog" aria-label="Commande en cours"><h2>Attention : commande en cours</h2>' +
+      '<p>' + (c.editId ? 'La modification de la réservation ' + esc(c.editId) + ' n’est pas enregistrée.' : 'Une commande a été commencée et n’est pas encore enregistrée.') + '</p>' +
+      (detail ? '<p class="note-rappel" style="font-style:normal">' + esc(detail) + '</p>' : '') +
+      '<div class="actions"><button class="btn" data-a="encours-nouvelle">' + (c.editId ? 'Abandonner la modification' : 'Effacer et recommencer') + '</button>' +
+      '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
 
   /* ---------------- Rendu : vues ---------------- */
@@ -842,6 +859,11 @@
         '<button class="mini-btn" data-a="cat-type-haut" data-v="' + i + '" aria-label="Monter"' + (i === 0 ? ' disabled' : '') + '>' + SVG('<path d="M12 19V5M5 12l7-7 7 7"/>', 20) + '</button>' +
         '<button class="mini-btn" data-a="cat-type-bas" data-v="' + i + '" aria-label="Descendre"' + (i === f.types.length - 1 ? ' disabled' : '') + '>' + SVG('<path d="M12 5v14M5 12l7 7 7-7"/>', 20) + '</button>' +
         '<button class="corbeille" data-a="cat-type-suppr" data-v="' + i + '" aria-label="Supprimer le type">' + SVG(ICONES.corbeille, 22) + '</button></div>' +
+        '<div class="ligne-flex qte-def"><span class="etiquette">Quantité proposée</span>' +
+          '<button class="mini-btn" data-a="cat-qd" data-v="' + i + '|-1" aria-label="Moins"' + (qteDefaut(f, t) <= 1 ? ' disabled' : '') + '>−</button>' +
+          '<b class="qd-val">' + qteDefaut(f, t) + '</b>' +
+          '<button class="mini-btn" data-a="cat-qd" data-v="' + i + '|1" aria-label="Plus">+</button>' +
+          '<span class="qd-unite">' + esc(uniteAff(qteDefaut(f, t), f.unites[0] || '')) + (Number(t.qte) > 0 ? '' : ' · automatique') + '</span></div>' +
         '<div class="ligne-flex options">' + puces(t.options, 'cat-opt-suppr', ' data-i="' + i + '"') + ajoutInline('opt-' + i, 'option') + '</div></div>').join('') + '</div>' +
       '<div class="ligne-flex">' + ajoutInline('type', 'type de produit') + '</div>' +
       '<div class="grille-2"><div><div class="etiquette">Unités proposées (au moins une)</div><div class="ligne-flex">' + puces(f.unites, 'cat-unite-suppr', '', f.unites.length > 1) + ajoutInline('unite', 'unité') + '</div></div>' +
@@ -849,6 +871,12 @@
       '<div class="etiquette" style="font-weight:500">Chaque changement est enregistré automatiquement. Les réservations déjà prises gardent leurs produits et unités.</div>';
     el.scrollTop = defil;
     const a = $('#cat-ajout'); if (a) a.focus({ preventScroll: true });
+  }
+
+  /** Quantité proposée quand on choisit un type : celle du catalogue, sinon le premier raccourci. */
+  function qteDefaut(f, t) {
+    if (t && Number(t.qte) > 0) return Number(t.qte);
+    return f.raccourcis.length ? f.raccourcis[f.id === 'plat' && f.raccourcis.length > 2 ? 2 : 0] : 1;
   }
 
   function catChange(rendreListe) {
@@ -895,6 +923,7 @@
           '<div class="actions"><button class="btn" data-a="cli-fermer">Non</button><button class="btn danger" data-a="cat-type-suppr-oui" data-v="' + v + '">Oui, supprimer</button></div>');
         return true;
       case 'cat-type-suppr-oui': $('#calque').innerHTML = ''; f.types.splice(+v, 1); catChange(true); return true;
+      case 'cat-qd': { const [i, d] = v.split('|').map(Number), t = f.types[i]; t.qte = Math.max(1, qteDefaut(f, t) + d); catChange(false); return true; }
       case 'cat-opt-suppr': f.types[+el.dataset.i].options.splice(+v, 1); catChange(false); return true;
       case 'cat-unite-suppr': if (f.unites.length > 1) { f.unites.splice(+v, 1); catChange(false); } return true;
       case 'cat-racc-suppr': f.raccourcis.splice(+v, 1); catChange(false); return true;
@@ -1204,8 +1233,11 @@
       return;
     }
     switch (a) {
+      case 'encours-continuer': $('#calque').innerHTML = ''; if (S.vue !== 'nouvelle') { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; S.vue = 'nouvelle'; rendre(); } break;
+      case 'encours-nouvelle': $('#calque').innerHTML = ''; S.cmd = commandeVide(); S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; S.employe = ''; S.vue = 'nouvelle'; rendre(); break;
       case 'nouvelle-directe': if (c.editId) S.cmd = commandeVide(); S.employe = ''; S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; S.vue = 'nouvelle'; rendre(); break;
-      case 'nav': if (v === 'nouvelle') { if (c.editId) S.cmd = commandeVide(); S.employe = ''; } if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
+      case 'nav': if (v === 'nouvelle' && commandeEnCours()) { avertirCommandeEnCours(); break; }
+        if (v === 'nouvelle') { if (c.editId) S.cmd = commandeVide(); S.employe = ''; } if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
       case 'abandonner': S.cmd = commandeVide(); S.vue = 'reservations'; rendre(); break;
       case 'retour-liste': $('#calque').innerHTML = ''; S.vue = 'reservations'; rendre(); break;
       case 'rafraichir': if (S.vue === 'production') chargerProd(); else chargerListe(); break;
@@ -1274,7 +1306,7 @@
       case 'famille': c.fam = v; c.pend = null; rendreTravail(); break;
       case 'type': {
         const f = famille(c.fam), t = f.types[Number(v)];
-        c.pend = { type: t.nom, unite: 0, qte: f.raccourcis.length ? f.raccourcis[f.id === 'plat' && f.raccourcis.length > 2 ? 2 : 0] : 1, opts: [] };
+        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: [] };
         rendreTravail(); break;
       }
       case 'unite': c.pend.unite = Number(v); rendreTravail(); break;

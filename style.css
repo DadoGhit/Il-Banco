@@ -509,3 +509,42 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 .onglet.pret{background:var(--vert);border-color:var(--vert)}
 .onglet.pret .t,.onglet.pret .r{color:#fff}
 .onglet.pret.actif{border-color:#123B2C;box-shadow:inset 0 0 0 2px #fff}
+
+/* Rail : l'utilisateur tout en haut, bien visible ; le logo descend en bas */
+.rail .moi{order:0;margin-bottom:8px;padding:8px 0 10px;border-radius:14px;background:#2E2C29;gap:4px}
+.rail .moi b{font-size:14px;color:#fff;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail .moi .changer{font-size:11px;font-weight:600;color:#A8A296}
+.rail .logo{margin:6px 0 0}
+.rail .logo img{width:44px;height:44px;border-radius:11px}
+
+/* Catalogue : quantité proposée par défaut */
+.qte-def{gap:8px}
+.qte-def .mini-btn{font-size:22px;font-weight:700}
+.qte-def .qd-val{min-width:34px;text-align:center;font:700 20px Archivo,sans-serif}
+.qte-def .qd-unite{font-size:14px;color:var(--doux)}
+
+/* Écran « Qui prend la commande ? » : jamais coupé en haut s'il défile */
+.ecran{justify-content:safe center}
+
+@media (max-width:1100px), (max-height:720px){
+  .rail .moi{width:70px;padding:6px 0 8px;margin-bottom:4px}
+  .rail .moi b{font-size:12px;max-width:66px}
+  .rail .moi .changer{font-size:10px}
+  .rail .logo img{width:34px;height:34px}
+  .rail .logo span{display:none}
+  /* Produits : le bouton « Ajouter » passe à droite (le panier est dans son propre onglet) */
+  .barre-ajout{justify-content:flex-end}
+  /* Choix de l'utilisateur */
+  .ecran{gap:14px;padding:16px 24px}
+  .ecran .marque{font-size:16px}
+  .ecran h1{font-size:26px}
+  .equipe{gap:10px;width:min(760px,100%)}
+  .equipe button{min-height:108px;border-radius:16px;gap:6px;padding:8px}
+  .equipe .avatar{width:52px;height:52px;border-radius:26px}
+  .equipe span.avatar{font-size:19px}
+  .equipe b{font-size:18px}
+  .equipe span{font-size:12px}
+}
+@media (max-width:700px){
+  .equipe{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

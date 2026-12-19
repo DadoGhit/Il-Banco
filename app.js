@@ -211,12 +211,23 @@
       '<div>En attendant, les réservations sont visibles dans Google Agenda et dans le Google Sheet.</div></div>';
   }
 
+  /** Petits écrans (8 à 10 pouces) : pas de colonne de droite, une 4e étape « Vérifier » à la place. */
+  const PETIT_ECRAN = window.matchMedia('(max-width:1100px), (max-height:720px)');
+  const modeEtapes = () => PETIT_ECRAN.matches;
+  const surChangementEcran = () => {
+    if (S.cmd && !modeEtapes() && S.cmd.onglet === 'verifier') S.cmd.onglet = 'retrait';
+    if (S.vue === 'nouvelle' && S.donnees && S.employe && $('#onglets')) rendreNouvelle();
+  };
+  if (PETIT_ECRAN.addEventListener) PETIT_ECRAN.addEventListener('change', surChangementEcran); else if (PETIT_ECRAN.addListener) PETIT_ECRAN.addListener(surChangementEcran);
+
   function rendreNouvelle() {
+    const etapes = modeEtapes();
+    if (!etapes && S.cmd.onglet === 'verifier') S.cmd.onglet = 'retrait';
     $('#vue').innerHTML =
       '<div class="entete" id="entete"></div>' +
-      '<div class="onglets" id="onglets"></div>' +
+      '<div class="onglets' + (etapes ? ' quatre' : '') + '" id="onglets"></div>' +
       '<div class="corps"><section class="travail" id="travail"></section>' +
-      '<aside class="recap" id="recap"></aside></div>';
+      (etapes ? '' : '<aside class="recap" id="recap"></aside>') + '</div>';
     rendreEntete(); rendreOnglets(); rendreTravail(); rendreRecap(true);
   }
 
@@ -238,6 +249,7 @@
     const resumeRetrait = c.date ? libelleDate(c.date) + ' · ' + (c.heure ? hLabel(c.heure) : 'heure ?') : '— à saisir';
     const resumePanier = c.panier.length ? c.panier.length + ' article' + (c.panier.length > 1 ? 's' : '') : (E.noteOk ? 'vide · note seule' : '— vide');
     const def = [['client', 'Client', resumeClient, E.client], ['panier', 'Panier', resumePanier, E.panier], ['retrait', 'Retrait', resumeRetrait, E.retrait]];
+    if (modeEtapes()) def.push(['verifier', 'Vérifier', E.manque.length ? E.manque.length + ' à compléter' : 'Prêt à enregistrer', E.manque.length === 0]);
     $('#onglets').innerHTML = def.map((d, i) => {
       const charge = d[0] === 'retrait' && E.conflit;
       const badge = charge ? '<span class="badge charge">créneau chargé</span>' : (d[3] ? '<span class="badge ok">ok</span>' : '<span class="badge non">à faire</span>');
@@ -248,6 +260,7 @@
   function rendreTravail() {
     const c = S.cmd;
     const el = $('#travail');
+    if (c.onglet === 'verifier' && modeEtapes()) { el.innerHTML = '<div class="recap recap-etape" id="recap"></div>'; rendreRecap(true); return; }
     if (c.onglet === 'client') el.innerHTML = htmlClient();
     else if (c.onglet === 'retrait') el.innerHTML = htmlRetrait();
     else el.innerHTML = htmlPanier();
@@ -329,6 +342,8 @@
         alts.map((v) => '<button class="alt" data-a="heure" data-v="' + v + '">' + hLabel(v) + ' <span style="font-weight:500;font-size:13px">· ' + (compteDe(v) ? compteDe(v) + ' rés.' : 'libre') + '</span></button>').join('') +
         '<span style="flex:1"></span><button class="lien" data-a="garder">Garder ' + hLabel(c.heure) + '</button></div></div>';
     }
+    if (modeEtapes() && c.date && c.heure && !E.conflit)
+      h += '<div class="barre-ajout"><button class="suivant" data-a="onglet" data-v="verifier">Vérifier et enregistrer ›</button></div>';
     return h;
   }
 
@@ -360,6 +375,7 @@
   }
 
   function rendreRecap(complet) {
+    if (!$('#recap')) return;
     const c = S.cmd, E = etat();
     const retrait = c.date ? libelleDate(c.date) + (c.heure ? ' · ' + hLabel(c.heure) : ' · heure ?') : '— à saisir';
     const pret = E.manque.length === 0 && !c.envoi;
@@ -371,12 +387,21 @@
     const bas = c.demandeVide
       ? '<div class="question-vide" role="alertdialog"><b>Le panier est vide.</b> Valider la commande avec la note seule ?' +
         '<div class="ligne-flex"><button class="btn" data-a="vide-non">Non</button><button class="btn plein" data-a="vide-oui">Oui</button></div></div>'
-      : '<div class="manque" id="manque">' + (E.manque.length ? 'À compléter : ' + E.manque.join(', ') : '') + '</div>' +
+      : (modeEtapes() && E.manque.length
+        ? '<div class="manque" id="manque">À compléter :</div><div class="ligne-flex aller">' + E.manque.map((m) => {
+            const o = /nom|téléphone/.test(m) ? 'client' : (/produit/.test(m) ? 'panier' : 'retrait');
+            return '<button class="btn" data-a="onglet" data-v="' + o + '">' + esc(m.charAt(0).toUpperCase() + m.slice(1)) + ' ›</button>';
+          }).join('') + '</div>'
+        : '<div class="manque" id="manque">' + (E.manque.length ? 'À compléter : ' + E.manque.join(', ') : '') + '</div>') +
       '<button class="enregistrer' + (pret ? ' pret' : '') + '" id="enregistrer" data-a="enregistrer">' + (c.envoi ? 'Enregistrement…' : (c.editId ? 'Enregistrer les modifications' : 'Enregistrer la réservation')) + '</button>';
     if (complet || !$('#note')) {
-      $('#recap').innerHTML = '<div id="recap-haut" style="display:contents">' + haut + '</div>' +
-        '<label for="note" class="etiquette">Note (facultatif)</label><textarea id="note" class="note" placeholder="Allergie, message, emballage…">' + esc(c.note) + '</textarea>' +
-        '<div id="recap-bas" style="display:contents">' + bas + '</div>';
+      const champNote = '<label for="note" class="etiquette">Note (facultatif)</label><textarea id="note" class="note" placeholder="Allergie, message, emballage…">' + esc(c.note) + '</textarea>';
+      if ($('#recap').classList.contains('recap-etape'))
+        $('#recap').innerHTML = '<div class="col-g"><div id="recap-haut" style="display:contents">' + haut + '</div></div>' +
+          '<div class="col-d">' + champNote + '<div id="recap-bas" style="display:contents">' + bas + '</div></div>';
+      else
+        $('#recap').innerHTML = '<div id="recap-haut" style="display:contents">' + haut + '</div>' + champNote +
+          '<div id="recap-bas" style="display:contents">' + bas + '</div>';
     } else {
       $('#recap-haut').innerHTML = haut;
       $('#recap-bas').innerHTML = bas;

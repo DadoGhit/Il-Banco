@@ -65,7 +65,7 @@
 
   /* ---------------- État ---------------- */
   const S = {
-    vue: 'nouvelle', donnees: null, employe: localStorage.getItem('ilbanco.employe') || '',
+    vue: 'nouvelle', donnees: null, employe: '', // au démarrage, on demande toujours qui utilise la tablette
     cmd: null
   };
   function commandeVide() {
@@ -1174,7 +1174,7 @@
       return;
     }
     switch (a) {
-      case 'nouvelle-directe': if (c.editId) S.cmd = commandeVide(); S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; S.vue = 'nouvelle'; rendre(); break;
+      case 'nouvelle-directe': if (c.editId) S.cmd = commandeVide(); S.employe = ''; S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; S.vue = 'nouvelle'; rendre(); break;
       case 'nav': if (v === 'nouvelle') { if (c.editId) S.cmd = commandeVide(); S.employe = ''; } if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
       case 'abandonner': S.cmd = commandeVide(); S.vue = 'reservations'; rendre(); break;
       case 'retour-liste': $('#calque').innerHTML = ''; S.vue = 'reservations'; rendre(); break;

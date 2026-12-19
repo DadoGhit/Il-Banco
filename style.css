@@ -505,3 +505,7 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 /* les barres collées en bas laissent voir le contenu autour du bouton */
 .barre-ajout{background:none;pointer-events:none}
 .barre-ajout button{pointer-events:auto}
+/* Onglet « Panier » : vert quand la réservation peut être enregistrée */
+.onglet.pret{background:var(--vert);border-color:var(--vert)}
+.onglet.pret .t,.onglet.pret .r{color:#fff}
+.onglet.pret.actif{border-color:#123B2C;box-shadow:inset 0 0 0 2px #fff}

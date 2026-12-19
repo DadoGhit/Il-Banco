@@ -248,12 +248,14 @@
     const resumeClient = E.nom && E.telOk ? E.nom + (c.sansTel ? ' · sans tél.' : '') : (E.nom ? E.nom + ' · tél. ?' : (E.telOk ? parDeux(chiffres(c.tel)) + ' · nom ?' : '— à saisir'));
     const resumeRetrait = c.date ? libelleDate(c.date) + ' · ' + (c.heure ? hLabel(c.heure) : 'heure ?') : '— à saisir';
     const resumePanier = c.panier.length ? c.panier.length + ' article' + (c.panier.length > 1 ? 's' : '') : (E.noteOk ? 'vide · note seule' : '— vide');
-    const def = [['client', 'Client', resumeClient, E.client], ['panier', 'Panier', resumePanier, E.panier], ['retrait', 'Retrait', resumeRetrait, E.retrait]];
-    if (modeEtapes()) def.push(['verifier', 'Vérifier', E.manque.length ? E.manque.length + ' à compléter' : 'Prêt à enregistrer', E.manque.length === 0]);
+    // l'étape 2 sert à ajouter des produits ; le contenu du panier se voit dans l'onglet « Panier » (petits écrans) ou dans la colonne de droite (iPad)
+    const def = [['client', 'Client', resumeClient, E.client], ['panier', 'Produits', '+ Ajouter un produit', E.panier], ['retrait', 'Retrait', resumeRetrait, E.retrait]];
+    if (modeEtapes()) def.push(['verifier', 'Panier', resumePanier + (E.manque.length ? ' · ' + E.manque.length + ' à compléter' : ' · prêt'), E.manque.length === 0]);
     $('#onglets').innerHTML = def.map((d, i) => {
       const charge = d[0] === 'retrait' && E.conflit;
-      const badge = charge ? '<span class="badge charge">créneau chargé</span>' : (d[3] ? '<span class="badge ok">ok</span>' : '<span class="badge non">à faire</span>');
-      return '<button class="onglet' + (c.onglet === d[0] ? ' actif' : '') + '" data-a="onglet" data-v="' + d[0] + '"><span class="t">' + (i + 1) + ' · ' + d[1] + badge + '</span><span class="r">' + esc(d[2]) + '</span></button>';
+      const badge = d[0] === 'verifier' ? '' : (charge ? '<span class="badge charge">créneau chargé</span>' : (d[3] ? '<span class="badge ok">ok</span>' : '<span class="badge non">à faire</span>'));
+      const pret = d[0] === 'verifier' && d[3];
+      return '<button class="onglet' + (c.onglet === d[0] ? ' actif' : '') + (pret ? ' pret' : '') + '" data-a="onglet" data-v="' + d[0] + '"><span class="t">' + (i + 1) + ' · ' + d[1] + badge + '</span><span class="r">' + esc(d[2]) + '</span></button>';
     }).join('');
   }
 
@@ -343,7 +345,7 @@
         '<span style="flex:1"></span><button class="lien" data-a="garder">Garder ' + hLabel(c.heure) + '</button></div></div>';
     }
     if (modeEtapes() && c.date && c.heure && !E.conflit)
-      h += '<div class="barre-ajout"><button class="suivant" data-a="onglet" data-v="verifier">Vérifier et enregistrer ›</button></div>';
+      h += '<div class="barre-ajout"><button class="suivant" data-a="onglet" data-v="verifier">Voir le panier et enregistrer ›</button></div>';
     return h;
   }
 
@@ -379,7 +381,7 @@
     const c = S.cmd, E = etat();
     const retrait = c.date ? libelleDate(c.date) + (c.heure ? ' · ' + hLabel(c.heure) : ' · heure ?') : '— à saisir';
     const pret = E.manque.length === 0 && !c.envoi;
-    const haut = '<h2>Récapitulatif</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (c.sansTel ? ' · sans téléphone' : (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '')) +
+    const haut = '<h2>' + ($('#recap').classList.contains('recap-etape') ? 'Panier' : 'Récapitulatif') + '</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (c.sansTel ? ' · sans téléphone' : (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '')) +
       '<br><span>Retrait · </span><strong>' + esc(retrait) + '</strong></div>' +
       (E.conflit ? '<button class="alerte-recap" data-a="voir-conflit">' + SVG(ICONES.alerte, 20) + '<span><b>Créneau chargé</b> · déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + '. Toucher pour voir les autres heures.</span></button>' : '') +
       '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +

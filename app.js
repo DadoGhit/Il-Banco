@@ -78,22 +78,33 @@
   const PAS_PERMIS = [10, 15, 20, 30, 60];
   function pasCreneaux() { const n = Number(S.donnees && S.donnees.reglages.pas_creneaux); return PAS_PERMIS.indexOf(n) >= 0 ? n : 15; }
   const hhmm = (t) => pad(Math.floor(t / 60)) + ':' + pad(t % 60);
-  /** Créneaux du jour selon la fréquence réglée : matin 10h → avant 14h, après-midi 16h → 20h. */
-  function creneaux() {
-    const p = pasCreneaux(), out = [];
-    for (let t = 600; t < 840; t += p) out.push(hhmm(t));
-    for (let t = 960; t <= 1200; t += p) out.push(hhmm(t));
-    // une réservation prise avant un changement de fréquence garde son heure
-    const h = S.cmd && S.cmd.heure;
-    if (h && out.indexOf(h) < 0) { out.push(h); out.sort(); }
+  const PLAGES_DEPART = [['10:00', '14:00'], ['16:00', '20:00']];
+  const enMin = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+  const libH = (h) => { const t = enMin(h); return Math.floor(t / 60) + 'h' + (t % 60 ? pad(t % 60) : ''); };
+  /** Horaires [matin, après-midi] du jour de la semaine d'une date (début et fin compris). */
+  function horairesJour(dateIso) {
+    const H = (S.donnees && S.donnees.reglages.horaires) || [];
+    return H[(deIso(dateIso).getDay() + 6) % 7] || PLAGES_DEPART;
+  }
+  /** Créneaux d'un jour : de l'ouverture à la fermeture comprises, selon la fréquence réglée. */
+  function creneauxJour(dateIso, garderHeure) {
+    const p = pasCreneaux(), H = horairesJour(dateIso);
+    const out = H.map((pl) => {
+      const l = [], a = enMin(pl[0]), b = enMin(pl[1]);
+      for (let t = a; t <= b; t += p) l.push(hhmm(t));
+      if (l[l.length - 1] !== pl[1]) l.push(pl[1]);
+      return l;
+    });
+    // une réservation prise avant un changement d'horaires ou de fréquence garde son heure
+    const h = garderHeure && S.cmd && S.cmd.heure;
+    if (h && out[0].indexOf(h) < 0 && out[1].indexOf(h) < 0) { const k = enMin(h) < enMin(H[1][0]) ? 0 : 1; out[k].push(h); out[k].sort(); }
     return out;
   }
-  function plagesPour(pas) {
-    const p = PAS_PERMIS.indexOf(Number(pas)) >= 0 ? Number(pas) : 15;
-    const lib = (t) => Math.floor(t / 60) + 'h' + (t % 60 ? pad(t % 60) : '');
-    return { matin: '10h – ' + lib(600 + Math.floor(239 / p) * p), aprem: '16h – ' + lib(960 + Math.floor(240 / p) * p) };
+  /** 0 = matin, 1 = après-midi, -1 = hors horaires. */
+  function demiDe(dateIso, h) {
+    const C = creneauxJour(dateIso, true);
+    return C[0].indexOf(h) >= 0 ? 0 : (C[1].indexOf(h) >= 0 ? 1 : -1);
   }
-  function plages() { return plagesPour(pasCreneaux()); }
   /** Créneau chargé : vibration une fois, et le bandeau d'alerte est amené à l'écran. */
   function signalerConflit() {
     const c = S.cmd, E = etat();
@@ -304,14 +315,14 @@
       }).join('') + '</div>';
     };
     h += '<div class="ligne-flex"><span class="etiquette" style="flex:1">Le chiffre = réservations déjà prévues sur le créneau</span>' + (charge ? '<span class="etiquette">Vérification…</span>' : '') + '</div>';
-    const CR = creneaux(), PL = plages();
-    h += bloc('Matin · ' + PL.matin, CR.filter((v) => v < '14:00'), 0);
-    h += bloc('Après-midi · ' + PL.aprem, CR.filter((v) => v >= '14:00'), 1);
+    const CJ = creneauxJour(c.date, true), HJ = horairesJour(c.date), CR = CJ[0].concat(CJ[1]);
+    h += bloc('Matin · ' + libH(HJ[0][0]) + ' – ' + libH(HJ[0][1]), CJ[0], 0);
+    h += bloc('Après-midi · ' + libH(HJ[1][0]) + ' – ' + libH(HJ[1][1]), CJ[1], 1);
     const E = etat();
     if (E.conflit) {
       const versMin = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
       const cible = versMin(c.heure);
-      const alts = CR.filter((v) => ouvert(c.date, v < '14:00' ? 0 : 1) && compteDe(v) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
+      const alts = CR.filter((v) => ouvert(c.date, CJ[0].indexOf(v) >= 0 ? 0 : 1) && compteDe(v) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
         .sort((a, b) => Math.abs(versMin(a) - cible) - Math.abs(versMin(b) - cible)).slice(0, 3).sort();
       h += '<div class="bandeau colle" id="bandeau-conflit" role="alert"><div class="titre ligne-flex">' + SVG(ICONES.alerte, 22) + 'Déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + ' ce jour-là</div>' +
         '<div class="ligne-flex"><span class="etiquette" style="color:var(--ambre)">Proposer :</span>' +
@@ -709,6 +720,15 @@
       '</div></div></div>';
   }
   function pointsHtml(n) { return [0, 1, 2, 3].map((i) => '<span class="' + (i < n ? 'plein' : '') + '"></span>').join(''); }
+  /** Pendant la vérification : points qui s'animent, clavier grisé, message avec roue. */
+  function verifVerrou(oui, texte) {
+    const b = $('#calque .verrou .boite'); if (!b) return;
+    b.classList.toggle('verif', !!oui);
+    b.querySelectorAll('.clavier button, .actions button').forEach((x) => { x.disabled = !!oui; });
+    const m = $('#v-msg');
+    if (m) { if (oui) { m.innerHTML = '<span class="roue" aria-hidden="true"></span>' + esc(texte || 'Vérification du code…'); m.style.color = 'var(--vert)'; } }
+    if (S.verrou) S.verrou.occupe = !!oui;
+  }
   function msgVerrou(t, ok) { const V = S.verrou; V.msg = t; V.msgOk = !!ok; const m = $('#v-msg'); if (m) { m.textContent = t; m.style.color = ok ? 'var(--vert)' : ''; } }
 
   async function toucheVerrou(k) {
@@ -720,7 +740,7 @@
     if (V.mode === 'premier-code') { V.nouveau = code; V.saisie = ''; V.mode = 'premier-confirm'; V.msg = ''; rendreVerrou(); return; }
     if (V.mode === 'premier-confirm') {
       if (code !== V.nouveau) { V.saisie = ''; V.mode = 'premier-code'; V.msg = 'Les deux codes sont différents, recommencez.'; rendreVerrou(); return; }
-      V.occupe = true;
+      verifVerrou(true, 'Enregistrement du code…');
       try {
         await api('code.premier', { nom: V.premier, nouveau: code });
         const e = S.donnees.employes.find((x) => x.nom === V.premier); if (e) e.aCode = true;
@@ -728,14 +748,14 @@
       } catch (e) { V.occupe = false; V.saisie = ''; V.mode = 'premier-code'; V.msg = e.message; rendreVerrou(); }
       return;
     }
-    V.occupe = true; msgVerrou('Vérification…', true);
+    verifVerrou(true, 'Vérification du code…');
     try {
       const r = await api('code.verifier', { code: code, ecran: V.ecran });
       S.acces = { ecran: V.ecran, code: code, nom: r.nom, niveau: r.niveau };
       S.verrou = null; $('#calque').innerHTML = '';
       rendreEcranProtege();
     } catch (e) {
-      V.occupe = false; V.saisie = ''; $('#v-points').innerHTML = pointsHtml(0); msgVerrou(e.message);
+      verifVerrou(false); V.saisie = ''; $('#v-points').innerHTML = pointsHtml(0); msgVerrou(e.message);
       const p = $('#v-points'); p.classList.remove('secoue'); void p.offsetWidth; p.classList.add('secoue');
       if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
     }
@@ -883,7 +903,7 @@
       if (S.reg.data) S.reg.data[cle] = valeur;
       const RG = S.donnees.reglages;
       if (cle === 'ouverture') RG.ouverture = valeur; if (cle === 'fermetures') RG.fermetures = valeur;
-      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'pas_creneaux') RG.pas_creneaux = valeur; if (cle === 'droits') RG.droits = valeur;
+      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'pas_creneaux') RG.pas_creneaux = valeur; if (cle === 'horaires') RG.horaires = valeur; if (cle === 'droits') RG.droits = valeur;
       toast(msg || 'Enregistré');
     } catch (e) { toast('Non enregistré : ' + e.message); chargerReglages(); }
   }
@@ -966,10 +986,17 @@
 
   function htmlCreneaux() {
     const D = S.reg.data, J = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-    return '<div class="corps"><section class="carte" style="flex:1;min-width:0"><h2>Jours d’ouverture</h2>' +
-      '<div class="ouv tete"><span></span><span>Matin · ' + plagesPour(D.pas_creneaux).matin + '</span><span>Après-midi · ' + plagesPour(D.pas_creneaux).aprem + '</span></div>' +
-      J.map((j, i) => '<div class="ouv"><span>' + j + '</span>' + [0, 1].map((k) => '<button class="demi' + (D.ouverture[i][k] ? ' on' : '') + '" role="switch" aria-checked="' + !!D.ouverture[i][k] + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (D.ouverture[i][k] ? 'Ouvert' : 'Fermé') + '</button>').join('') + '</div>').join('') +
-      '<div class="etiquette" style="font-weight:500">Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ».</div></section>' +
+    const H = D.horaires || J.map(() => PLAGES_DEPART);
+    const choix = (id, val, lab) => '<label class="cache" for="' + id + '">' + lab + '</label><select class="heure-sel" id="' + id + '" data-reg-h="' + id.slice(3) + '">' + HEURES_REG.map((x) => '<option value="' + x + '"' + (x === val ? ' selected' : '') + '>' + libH(x) + '</option>').join('') + '</select>';
+    return '<div class="corps"><section class="carte" style="flex:1;min-width:0"><h2>Jours et horaires d’ouverture</h2>' +
+      '<div class="ouv tete"><span></span><span>Matin</span><span>Après-midi</span></div>' +
+      J.map((j, i) => '<div class="ouv"><span>' + j + '</span>' + [0, 1].map((k) => {
+        const on = !!D.ouverture[i][k];
+        return '<div class="demi-cel' + (on ? '' : ' ferme-cel') + '"><button class="demi' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (on ? 'Ouvert' : 'Fermé') + '</button>' +
+          (on ? '<span class="plage">' + choix('rh-' + i + '-' + k + '-0', H[i][k][0], j + ' ' + (k ? 'après-midi' : 'matin') + ' ouverture') + '<span>à</span>' + choix('rh-' + i + '-' + k + '-1', H[i][k][1], j + ' ' + (k ? 'après-midi' : 'matin') + ' fermeture') + '</span>' : '') + '</div>';
+      }).join('') + '</div>').join('') +
+      '<div class="ligne-flex"><button class="btn" data-a="reg-h-copier">Mettre les horaires du lundi sur tous les jours</button></div>' +
+      '<div class="etiquette" style="font-weight:500">Les heures d’ouverture et de fermeture sont réservables. Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ».</div></section>' +
       '<section class="carte" style="width:400px;flex-shrink:0"><h2>Fréquence des créneaux</h2><div class="etiquette">Un créneau de retrait toutes les…</div>' +
       '<div class="grille g5">' + PAS_PERMIS.map((p) => '<button class="puce' + (Number(D.pas_creneaux) === p ? ' on' : '') + '" data-a="reg-pas" data-v="' + p + '" style="min-height:56px;padding:6px 2px"><b>' + (p === 60 ? '1 h' : p + ' min') + '</b></button>').join('') + '</div>' +
       '<div class="etiquette" style="font-weight:500">Les réservations déjà prises gardent leur heure.</div>' +
@@ -980,6 +1007,17 @@
       '<div class="ligne-flex"><label for="reg-ferm" class="cache">Date</label><input id="reg-ferm" class="champ" type="date" min="' + decale(0) + '" style="flex:1"><button class="btn plein" data-a="reg-ferm-ajout">Ajouter</button></div>' +
       '<h2 style="margin-top:8px">Clients inactifs</h2><div class="etiquette">Effacés après … mois sans réservation</div>' +
       '<div class="ligne-flex"><button class="pm" data-a="reg-effac" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.effacement_clients_mois + '</div><button class="pm" data-a="reg-effac" data-v="1" aria-label="Plus">+</button></div></section></div>';
+  }
+
+  const HEURES_REG = (() => { const l = []; for (let t = 6 * 60; t <= 23 * 60; t += 15) l.push(hhmm(t)); return l; })();
+  /** Contrôle des horaires : fin après le début, matin fini avant l'après-midi. */
+  function horairesOk(H) {
+    return H.every((j) => enMin(j[0][0]) <= enMin(j[0][1]) && enMin(j[1][0]) <= enMin(j[1][1]) && enMin(j[0][1]) <= enMin(j[1][0]));
+  }
+  function ecrireHoraires(H, msg) {
+    const D = S.reg.data;
+    if (!horairesOk(H)) { toast('Horaires incohérents : la fermeture doit suivre l’ouverture, et le matin finir avant l’après-midi'); rendreRegCorps(); return; }
+    D.horaires = H; rendreRegCorps(); ecrireReglage('horaires', H, msg || 'Horaires enregistrés');
   }
 
   async function actionReglages(a, v) {
@@ -1030,6 +1068,7 @@
       case 'reg-notif': D[v] = !D[v]; rendreRegCorps(); ecrireReglage(v, D[v], D[v] ? 'Notification activée' : 'Notification désactivée'); return true;
       case 'reg-test-agenda': try { const r = await api('test.agenda', { code: S.acces.code }); toast('Agenda « ' + r.agenda + ' » : création et suppression d’un événement réussies'); } catch (e) { toast(e.message); } return true;
       case 'reg-test-email': try { const r = await api('test.email', { code: S.acces.code }); toast('E-mail de test envoyé à ' + r.email); } catch (e) { toast(e.message); } return true;
+      case 'reg-h-copier': { const H = [0, 1, 2, 3, 4, 5, 6].map(() => JSON.parse(JSON.stringify(D.horaires[0]))); ecrireHoraires(H, 'Horaires du lundi appliqués à tous les jours'); return true; }
       case 'reg-ouv': { const p = v.split('|').map(Number), o = D.ouverture.map((x) => x.slice()); o[p[0]][p[1]] = o[p[0]][p[1]] ? 0 : 1; D.ouverture = o; rendreRegCorps(); ecrireReglage('ouverture', o, 'Horaires enregistrés'); return true; }
       case 'reg-pas': { const n = Number(v); D.pas_creneaux = n; rendreRegCorps(); ecrireReglage('pas_creneaux', n, 'Un créneau toutes les ' + (n === 60 ? 'heures' : n + ' minutes')); return true; }
       case 'reg-seuil': { const n = Math.max(1, D.seuil_alerte + Number(v)); D.seuil_alerte = n; rendreRegCorps(); ecrireReglage('seuil_alerte', n, 'Alerte au-delà de ' + n + ' réservations'); return true; }
@@ -1087,7 +1126,7 @@
   function choisirDate(d, autre) {
     const c = S.cmd;
     c.date = d; c.autreDate = !!autre; c.garder = false; c.compte = {}; c.compteDate = null;
-    if (c.heure && !ouvert(d, c.heure < '14:00' ? 0 : 1)) c.heure = null;
+    if (c.heure) { const C = creneauxJour(d, false), k = C[0].indexOf(c.heure) >= 0 ? 0 : (C[1].indexOf(c.heure) >= 0 ? 1 : -1); if (k < 0 || !ouvert(d, k)) c.heure = null; }
     rendreTravail(); majPartielle();
     chargerCompte(d);
   }
@@ -1254,6 +1293,11 @@
     else if (e.target.id === 'cq') { S.cli.q = e.target.value; rendreClientsListe(); }
   });
   document.addEventListener('change', (e) => {
+    if (e.target.dataset && e.target.dataset.regH && S.reg && S.reg.data) {
+      const [i, k, b] = e.target.dataset.regH.split('-').map(Number);
+      const H = JSON.parse(JSON.stringify(S.reg.data.horaires)); H[i][k][b] = e.target.value;
+      ecrireHoraires(H); return;
+    }
     if (e.target.id === 'cat-nom') { const f = famCat(); if (f && e.target.value.trim()) { f.nom = e.target.value.trim(); catChange(true); } return; }
     if (e.target.classList.contains('cat-type-nom')) { const f = famCat(), t = f && f.types[+e.target.dataset.i]; if (t && e.target.value.trim()) { t.nom = e.target.value.trim(); catChange(false); } return; }
     if (e.target.id === 'autre-date' && e.target.value) {

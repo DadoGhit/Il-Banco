@@ -321,3 +321,26 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 /* Production : jours avec au moins une réservation */
 .puce.jour.avec-resa:not(.on){background:var(--ambre-c);border-color:var(--ambre-b);color:var(--ambre)}
 .puce.jour.avec-resa:not(.on) span{color:var(--ambre);font-weight:700}
+/* Production : fine ligne entre chaque produit et la note */
+.retrait .t .lignes-prod{gap:0}
+.retrait .t .lignes-prod .lp{padding:4px 0;border-top:1px solid var(--bord)}
+.retrait .t .lignes-prod .lp:first-child{border-top:0;padding-top:2px}
+.retrait .t .note-prod{padding-top:4px;border-top:1px solid var(--bord);margin-top:0}
+.retrait .t .lignes-prod .sans-panier{padding:2px 0 4px}
+/* Réglages : horaires par jour */
+.ouv{grid-template-columns:96px minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:2px}
+.demi-cel{display:flex;gap:6px;align-items:center;min-width:0}
+.demi-cel .demi{flex:0 0 84px;min-height:50px;font-size:15px}
+.demi-cel.ferme-cel .demi{flex:1}
+.plage{display:flex;gap:4px;align-items:center;flex:1;min-width:0;font-size:14px;font-weight:600;color:var(--doux)}
+.heure-sel{flex:1;min-width:0;min-height:50px;border:2px solid var(--bord);border-radius:10px;background:#fff;font:inherit;font-size:16px;font-weight:700;color:var(--encre);padding:0 4px;text-align:center}
+/* Code d'accès : vérification en cours */
+.verrou .boite.verif .points span{animation:pulse-pt 0.9s ease-in-out infinite}
+.verrou .boite.verif .points span:nth-child(2){animation-delay:.15s}
+.verrou .boite.verif .points span:nth-child(3){animation-delay:.3s}
+.verrou .boite.verif .points span:nth-child(4){animation-delay:.45s}
+@keyframes pulse-pt{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.55);opacity:.45}}
+.verrou .boite.verif .clavier{opacity:.4}
+.roue{display:inline-block;width:16px;height:16px;border:3px solid var(--vert-c);border-top-color:var(--vert);border-radius:50%;margin-right:8px;vertical-align:-3px;animation:tourne .8s linear infinite}
+@keyframes tourne{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.verrou .boite.verif .points span,.roue{animation:none}}

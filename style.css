@@ -344,3 +344,100 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 .roue{display:inline-block;width:16px;height:16px;border:3px solid var(--vert-c);border-top-color:var(--vert);border-radius:50%;margin-right:8px;vertical-align:-3px;animation:tourne .8s linear infinite}
 @keyframes tourne{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.verrou .boite.verif .points span,.roue{animation:none}}
+
+/* ================================================================
+   Petites tablettes (ex. Samsung Galaxy Tab A11, environ 1000 × 600) :
+   mise en page compacte, choisie automatiquement selon la taille de l'écran.
+   ================================================================ */
+.tel-ligne{flex-wrap:wrap}
+.tel-ligne .affichage{flex:1 1 220px}
+.affichage{min-width:0;overflow:hidden;white-space:nowrap}
+
+@media (max-width:1100px), (max-height:720px){
+  .rail{width:80px;padding:8px 0;gap:2px}
+  .rail .logo{margin-bottom:2px}
+  .rail .logo img{width:40px;height:40px;border-radius:10px}
+  .rail .logo span{font-size:9px}
+  .rail .nav{width:68px;min-height:58px;gap:3px;font-size:11px;border-radius:12px}
+  .rail .nav svg{width:22px;height:22px}
+  .rail .moi{width:68px;padding:4px 0;gap:3px;font-size:11px}
+  .rail .moi .avatar{width:38px;height:38px;font-size:14px}
+
+  .vue{padding:10px 14px;gap:10px}
+  .entete{min-height:44px;gap:10px}
+  .entete h1{font-size:22px}
+  .entete .info{font-size:14px}
+  .btn{min-height:46px;padding:0 14px;font-size:15px}
+
+  .onglets{gap:8px}
+  .onglet{min-height:58px;padding:0 12px;gap:2px}
+  .onglet .t{font-size:13px}
+  .onglet .r{font-size:16px}
+
+  .corps{gap:12px}
+  .travail{padding:14px;gap:10px}
+  .recap{width:250px;padding:14px;gap:8px}
+  .recap h2{font-size:18px}
+  .recap .qui{font-size:14px}
+  .enregistrer{min-height:56px;font-size:16px}
+
+  .client{gap:14px}
+  .clavier{width:228px;gap:8px}
+  .clavier button{height:60px;font-size:24px;border-radius:12px}
+  .affichage{height:56px;padding:0 12px;font-size:23px;letter-spacing:0}
+  .affichage .vide{font-size:17px}
+  .tel-ligne .btn{min-height:46px;flex:1 1 auto}
+  .suggestion{padding:9px 12px}
+  .suggestion b{font-size:17px}
+  .suggestion span{font-size:14px}
+
+  .puce{min-height:48px;padding:0 10px;font-size:15px}
+  .grille{gap:8px}
+  .g9{gap:6px}
+  .jour{min-height:50px}
+  .jour b{font-size:15px}
+  .jour span{font-size:12px}
+  .famille{min-height:64px;padding:6px 4px;font-size:14px;overflow-wrap:anywhere;hyphens:auto}
+  .type{min-height:54px;font-size:15px}
+  .pm{width:54px;height:54px;font-size:28px}
+  .qte{min-width:60px;font-size:28px}
+  .rapide{width:50px;height:50px;font-size:17px}
+  .ajouter{min-height:54px;font-size:17px}
+  #prod-retraits{width:340px}
+  .boite{max-height:calc(100dvh - 24px);overflow:auto}
+}
+
+/* Portrait : le récapitulatif passe sous la saisie, et toute la page défile */
+@media (max-width:980px){
+  .vue{overflow:auto}
+  .corps{flex:none}
+  .travail{flex:none;overflow:visible}
+  .recap{width:auto}
+  .client{flex-direction:row}
+  .clavier{width:220px}
+  #prod-retraits{width:auto}
+}
+@media (max-width:620px){
+  .client{flex-direction:column}
+  .clavier{width:100%}
+}
+@media (max-width:1100px), (max-height:720px){
+  /* Réglages : les cartes passent l'une sous l'autre, la zone défile */
+  .reg-corps > .corps{flex-direction:column;flex:none}
+  .reg-corps .carte{width:auto !important;padding:14px}
+  .reg-corps .carte h2{font-size:19px}
+  .ouv{grid-template-columns:84px minmax(0,1fr) minmax(0,1fr)}
+  .heure-sel{min-height:46px;font-size:15px;min-width:64px}
+  .demi-cel .demi{flex-basis:76px;min-height:46px;font-size:14px}
+  /* Code d'accès : la fenêtre tient dans la hauteur de l'écran */
+  .boite{padding:16px 20px;gap:8px;border-radius:16px}
+  .boite h2{font-size:20px}
+  .boite p{font-size:15px}
+  .clavier.pin button{height:50px;font-size:22px}
+  .clavier.pin{gap:7px}
+  .points{height:20px}
+  .points span{width:16px;height:16px}
+}
+@media (max-height:620px){
+  .verrou .boite > svg{display:none}
+}

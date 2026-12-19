@@ -237,7 +237,7 @@
     const resumeClient = E.nom && E.telOk ? E.nom + (c.sansTel ? ' · sans tél.' : '') : (E.nom ? E.nom + ' · tél. ?' : (E.telOk ? parDeux(chiffres(c.tel)) + ' · nom ?' : '— à saisir'));
     const resumeRetrait = c.date ? libelleDate(c.date) + ' · ' + (c.heure ? hLabel(c.heure) : 'heure ?') : '— à saisir';
     const resumePanier = c.panier.length ? c.panier.length + ' article' + (c.panier.length > 1 ? 's' : '') : (E.noteOk ? 'vide · note seule' : '— vide');
-    const def = [['client', 'Client', resumeClient, E.client], ['retrait', 'Retrait', resumeRetrait, E.retrait], ['panier', 'Panier', resumePanier, E.panier]];
+    const def = [['client', 'Client', resumeClient, E.client], ['panier', 'Panier', resumePanier, E.panier], ['retrait', 'Retrait', resumeRetrait, E.retrait]];
     $('#onglets').innerHTML = def.map((d, i) => {
       const charge = d[0] === 'retrait' && E.conflit;
       const badge = charge ? '<span class="badge charge">créneau chargé</span>' : (d[3] ? '<span class="badge ok">ok</span>' : '<span class="badge non">à faire</span>');
@@ -351,7 +351,10 @@
         h += '<div class="ligne-flex"><span class="etiquette">Options (plusieurs possibles)</span>' +
           t.options.map((o, i) => '<button class="puce' + (p.opts.indexOf(o) >= 0 ? ' on' : '') + '" data-a="option" data-v="' + i + '">' + esc(o) + '</button>').join('') + '</div>';
       }
-      h += '<button class="ajouter" data-a="ajouter">Ajouter au panier</button></div>';
+      h += '</div>';
+      const detail = p.qte + ' ' + uniteAff(p.qte, f.unites[p.unite] || '') + ' · ' + (PREFIXES[f.id] || '') + p.type + (p.opts.length ? ' (' + p.opts.join(', ') + ')' : '');
+      h += '<div class="barre-ajout"><button class="ajouter" data-a="ajouter" style="background:' + esc(f.texte) + '">' +
+        '<span class="plus" aria-hidden="true">+</span><span class="txt"><b>Ajouter au panier</b><span>' + esc(detail) + '</span></span></button></div>';
     }
     return h;
   }
@@ -1212,7 +1215,7 @@
       case 'cli-reserver': {
         const f = S.cli.fiche.client, it = S.cli.items.find((x) => x.id === f.id) || { r: 0 };
         S.cmd = commandeVide(); S.cmd.client = { id: f.id, nom: f.nom, telephone: f.telephone, nb: it.r };
-        S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.sansTel = !S.cmd.tel; S.cmd.onglet = 'retrait';
+        S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.sansTel = !S.cmd.tel; S.cmd.onglet = 'panier';
         S.acces = null; S.vue = 'nouvelle'; rendre(); break;
       }
       case 'prod-jour': S.prod.date = v; S.prod.data = null; chargerProd(); break;

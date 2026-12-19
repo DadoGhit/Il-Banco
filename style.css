@@ -441,3 +441,40 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 @media (max-height:620px){
   .verrou .boite > svg{display:none}
 }
+
+/* « Ajouter au panier » : toujours visible en bas de la zone de saisie, à gauche,
+   dans la couleur de la famille — bien distinct du bouton vert « Enregistrer » à droite */
+.barre-ajout{position:sticky;bottom:0;z-index:2;margin-top:auto;padding-top:10px;background:linear-gradient(rgba(255,255,255,0),#fff 12px);display:flex}
+.barre-ajout .ajouter{display:flex;align-items:center;gap:12px;text-align:left;padding:8px 22px 8px 12px;min-height:62px;max-width:min(460px,100%);border-radius:16px;box-shadow:0 4px 14px rgba(28,27,25,.22)}
+.barre-ajout .plus{width:40px;height:40px;border-radius:20px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:28px;line-height:1;flex-shrink:0}
+.barre-ajout .txt{display:flex;flex-direction:column;min-width:0}
+.barre-ajout .txt b{font-size:18px}
+.barre-ajout .txt span{font-size:14px;font-weight:500;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Fenêtre de code : le menu de gauche reste utilisable */
+.calque.verrou{left:104px}
+
+@media (max-width:1100px), (max-height:720px){
+  .calque.verrou{left:80px}
+  .barre-ajout .ajouter{min-height:54px;padding:6px 16px 6px 10px}
+  .barre-ajout .plus{width:34px;height:34px;font-size:24px}
+  .barre-ajout .txt b{font-size:16px}
+  .barre-ajout .txt span{font-size:13px}
+  /* colonne de droite plus étroite */
+  .recap{width:205px;padding:12px;gap:6px}
+  .recap h2{font-size:16px}
+  .recap .qui{font-size:13px;line-height:1.35}
+  .recap .ligne{font-size:13px}
+  .recap .note{height:54px;font-size:13px;padding:7px}
+  .recap .manque{font-size:12px}
+  .enregistrer{min-height:52px;font-size:15px;line-height:1.2}
+  #prod-retraits{width:300px}
+}
+@media (max-width:980px){ .recap{width:auto} #prod-retraits{width:auto} }
+@media (max-width:1100px), (max-height:720px){
+  .lignes{gap:5px}
+  .ligne{padding:5px 4px 5px 8px;border-radius:10px;gap:4px}
+  .ligne b{font-size:13px}
+  .ligne span{font-size:12px}
+  .ligne button{width:34px;height:34px;min-height:34px}
+}

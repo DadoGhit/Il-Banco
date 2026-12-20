@@ -1,6 +1,6 @@
 /* Il Banco by Salute! — service worker : garde l'interface en cache, jamais les données. */
-const VERSION = 'ilbanco-v1.27';
-const FICHIERS = ['./', 'index.html', 'style.css?v=1.27', 'app.js?v=1.27', 'manifest.json', 'icons/icon-192.png?v=2', 'icons/icon-512.png?v=2', 'icons/apple-touch-icon.png?v=2', 'icons/icon-maskable-192.png?v=2', 'icons/icon-maskable-512.png?v=2', 'icons/favicon-48.png?v=2'];
+const VERSION = 'ilbanco-v1.28';
+const FICHIERS = ['./', 'index.html', 'style.css?v=1.28', 'app.js?v=1.28', 'manifest.json', 'icons/icon-192.png?v=2', 'icons/icon-512.png?v=2', 'icons/apple-touch-icon.png?v=2', 'icons/icon-maskable-192.png?v=2', 'icons/icon-maskable-512.png?v=2', 'icons/favicon-48.png?v=2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS.map((f) => new Request(f, { cache: 'no-store' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== VERSION).map((x) => caches.delete(x)))).then(() => self.clients.claim()));

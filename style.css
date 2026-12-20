@@ -630,3 +630,26 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 .mq-ok b{font-size:18px;display:flex;align-items:center;gap:6px}
 .mq-ok .plus{font-size:24px;line-height:1;font-weight:700}
 .rail .logo .version{display:block;font-size:10px;color:#8A857C;margin-top:2px;font-weight:600}
+/* Panier : bouton « Modifier » à côté de la corbeille, ligne en cours de modification */
+.crayon{width:48px;height:48px;border-radius:12px;border:none;background:var(--vert-c);color:var(--vert);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ligne.en-modif{border:2px solid var(--vert);background:var(--vert-c)}
+.annuler-modif{pointer-events:auto;margin-left:auto;margin-right:10px;align-self:center;background:#fff}
+@media (max-width:1100px), (max-height:720px){
+  .crayon{width:34px;height:34px}
+  .recap-etape .crayon,.recap-etape .corbeille{width:48px;height:48px}
+}
+/* Petites tablettes : menu de gauche plus compact, il ne fait jamais défiler la page */
+@media (max-width:1100px), (max-height:720px){
+  .rail{gap:2px;padding:6px 0;overflow-y:auto;overflow-x:hidden;max-height:100dvh}
+  .rail .moi{padding:4px 0 6px;gap:2px;margin-bottom:4px}
+  .rail .moi .avatar{width:32px;height:32px;font-size:13px}
+  .rail .nav{min-height:52px;gap:2px}
+  .rail .nav svg{width:20px;height:20px}
+  .rail .espace{min-height:4px}
+  .rail .logo{margin:2px 0 0;gap:0}
+  .rail .logo img{width:28px;height:28px;border-radius:14px}
+  .rail .logo .version{font-size:9px;margin-top:1px}
+}
+html,body{overflow:hidden;height:100%}
+/* Animation : pastille qui vole vers le panier */
+.pastille-vol{position:fixed;z-index:9999;width:36px;height:36px;border-radius:18px;color:#fff;display:flex;align-items:center;justify-content:center;font:700 16px Archivo,sans-serif;pointer-events:none;box-shadow:0 4px 12px rgba(28,27,25,.25)}

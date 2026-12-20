@@ -4,6 +4,7 @@
 
   /* ---------------- Outils ---------------- */
   const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const chiffres = (s) => String(s || '').replace(/\D/g, '');
   const parDeux = (s) => (String(s).match(/.{1,2}/g) || []).join(' ');
@@ -24,6 +25,7 @@
     catalogue: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
     reglages: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
     corbeille: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    crayon: '<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>',
     alerte: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'
   };
   const NAV = [['nouvelle', 'Nouvelle'], ['production', 'Production'], ['reservations', 'Réservations'], ['clients', 'Clients'], ['catalogue', 'Catalogue'], ['reglages', 'Réglages']];
@@ -193,7 +195,7 @@
       '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
 
-  const VERSION_APPLI = '1.27';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
+  const VERSION_APPLI = '1.28';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
 
   /* ---------------- Rendu : vues ---------------- */
   function rendre() {
@@ -390,9 +392,10 @@
           t.options.map((o, i) => '<button class="puce' + (p.opts.indexOf(o) >= 0 ? ' on' : '') + '" data-a="option" data-v="' + i + '">' + esc(o) + '</button>').join('') + '</div>';
       }
       h += '</div>';
-      const detail = p.qte + ' ' + uniteAff(p.qte, f.unites[p.unite] || '') + ' · ' + (PREFIXES[f.id] || '') + p.type + (p.opts.length ? ' (' + p.opts.join(', ') + ')' : '');
-      h += '<div class="barre-ajout"><button class="ajouter" data-a="ajouter" style="background:' + esc(f.texte) + '">' +
-        '<span class="plus" aria-hidden="true">+</span><span class="txt"><b>Ajouter au panier</b><span>' + esc(detail) + '</span></span></button></div>';
+      const detail = p.qte + ' ' + uniteAff(p.qte, UNITE_P(f, p)) + ' · ' + (PREFIXES[f.id] || '') + p.type + (p.opts.length ? ' (' + p.opts.join(', ') + ')' : '');
+      h += '<div class="barre-ajout">' + (p.editId ? '<button class="btn annuler-modif" data-a="annuler-modif">Annuler</button>' : '') +
+        '<button class="ajouter" data-a="ajouter" style="background:' + esc(f.texte) + '">' +
+        '<span class="plus" aria-hidden="true">' + (p.editId ? '✓' : '+') + '</span><span class="txt"><b>' + (p.editId ? 'Mettre à jour le panier' : 'Ajouter au panier') + '</b><span>' + esc(detail) + '</span></span></button></div>';
     }
     return h;
   }
@@ -405,7 +408,8 @@
     const haut = '<h2>' + ($('#recap').classList.contains('recap-etape') ? 'Panier' : 'Récapitulatif') + '</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (c.sansTel ? ' · sans téléphone' : (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '')) +
       '<br><span>Retrait · </span><strong>' + esc(retrait) + '</strong></div>' +
       (E.conflit ? '<button class="alerte-recap" data-a="voir-conflit">' + SVG(ICONES.alerte, 20) + '<span><b>Créneau chargé</b> · déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + '. Toucher pour voir les autres heures.</span></button>' : '') +
-      '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
+      '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne' + (c.pend && c.pend.editId === l.id ? ' en-modif' : '') + '"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
+        '<button class="crayon" data-a="modif-ligne" data-v="' + l.id + '" aria-label="Modifier la ligne">' + SVG(ICONES.crayon, 22) + '</button>' +
         '<button class="corbeille" data-a="retirer" data-v="' + l.id + '" aria-label="Retirer la ligne">' + SVG(ICONES.corbeille, 22) + '</button></div>').join('') : '<div class="etiquette">Panier vide</div>') + '</div>';
     const bas = c.demandeVide
       ? '<div class="question-vide" role="alertdialog"><b>Le panier est vide.</b> Valider la commande avec la note seule ?' +
@@ -884,22 +888,48 @@
   function htmlModalQte() {
     const c = S.cmd, f = famille(c.fam), p = c.pend;
     const t = f.types.find((x) => x.nom === p.type) || { options: [] };
-    const detail = (p.qte || 0) + ' ' + uniteAff(p.qte || 0, f.unites[p.unite] || '') + (p.opts.length ? ' · ' + p.opts.join(', ') : '');
+    const detail = (p.qte || 0) + ' ' + uniteAff(p.qte || 0, UNITE_P(f, p)) + (p.opts.length ? ' · ' + p.opts.join(', ') : '');
     return '<div class="calque" id="calque-qte"><div class="boite modal-qte" role="dialog" aria-modal="true" aria-label="Quantité : ' + esc(p.type) + '">' +
       '<div class="mq-titre" style="color:' + esc(f.texte) + '"><span class="mq-fam" style="background:' + esc(f.fond) + '">' + esc(f.nom) + '</span><b>' + esc(p.type) + '</b></div>' +
       (t.options.length
         ? '<div class="mq-zone"><span class="etiquette">Option (une seule)</span><div class="ligne-flex" role="radiogroup">' + t.options.map((o, i) => '<button class="puce' + (p.opts.indexOf(o) >= 0 ? ' on' : '') + '" role="radio" data-a="option" data-v="' + i + '" aria-checked="' + (p.opts.indexOf(o) >= 0) + '">' + esc(o) + '</button>').join('') + '</div></div>'
         : '') +
-      '<div class="pq-milieu"><div class="pq-affichage" style="background:' + esc(f.fond) + ';color:' + esc(f.texte) + '" aria-live="polite"><em>Commande :</em><b class="' + (p.qte ? '' : 'zero') + '">' + (p.qte || 0) + '</b><span>' + esc(uniteAff(p.qte || 0, f.unites[p.unite] || '')) + '</span></div>' +
+      '<div class="pq-milieu"><div class="pq-affichage" style="background:' + esc(f.fond) + ';color:' + esc(f.texte) + '" aria-live="polite"><em>Commande :</em><b class="' + (p.qte ? '' : 'zero') + '">' + (p.qte || 0) + '</b><span>' + esc(uniteAff(p.qte || 0, UNITE_P(f, p))) + '</span></div>' +
         '<div class="clavier pq">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) =>
           '<button data-a="pq" data-v="' + k + '"' + (k === 'C' ? ' aria-label="Remettre à zéro" class="fn"' : (k === '⌫' ? ' aria-label="Effacer le dernier chiffre" class="fn"' : '')) + '>' + k + '</button>').join('') + '</div></div>' +
       '<div class="mq-zone"><span class="etiquette">Unité</span><div class="ligne-flex">' + f.unites.map((u, i) => '<button class="puce' + (p.unite === i ? ' on' : '') + '" data-a="unite" data-v="' + i + '" aria-pressed="' + (p.unite === i) + '">' + esc(u) + '</button>').join('') + '</div></div>' +
       '<div class="actions"><button class="btn" data-a="mq-annuler">Annuler</button>' +
-        '<button class="btn mq-ok" data-a="ajouter" style="background:' + esc(f.texte) + ';border-color:' + esc(f.texte) + ';color:#fff"' + (p.qte > 0 ? '' : ' disabled') + '><b><span class="plus" aria-hidden="true">+</span> Ajouter au panier</b><span>' + esc(p.qte > 0 ? detail : 'tapez une quantité') + '</span></button></div>' +
+        '<button class="btn mq-ok" data-a="ajouter" style="background:' + esc(f.texte) + ';border-color:' + esc(f.texte) + ';color:#fff"' + (p.qte > 0 ? '' : ' disabled') + '><b><span class="plus" aria-hidden="true">' + (p.editId ? '✓' : '+') + '</span> ' + (p.editId ? 'Mettre à jour le panier' : 'Ajouter au panier') + '</b><span>' + esc(p.qte > 0 ? detail : 'tapez une quantité') + '</span></button></div>' +
       '</div></div>';
   }
   const modalQteOuverte = () => !!$('#calque-qte');
   function rendreModalQte() { $('#calque').innerHTML = htmlModalQte(); }
+
+  /** Animation « pastille qui vole » : du bouton Ajouter vers l'onglet Panier (petits écrans) ou la ligne du panier (iPad). */
+  function volerVersPanier(depart, couleur, qte, index) {
+    const reduit = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const cible = modeEtapes() ? $('[data-a="onglet"][data-v="verifier"]') : ($$('#recap .lignes .ligne')[index] || $('#recap'));
+    if (!cible || reduit || !Element.prototype.animate) return;
+    const a = cible.getBoundingClientRect();
+    const p = document.createElement('div');
+    p.className = 'pastille-vol'; p.textContent = qte; p.style.background = couleur;
+    const x0 = depart.left + 26, y0 = depart.top + depart.height / 2 - 18;
+    p.style.left = x0 + 'px'; p.style.top = y0 + 'px';
+    document.body.appendChild(p);
+    const dx = a.left + a.width / 2 - 18 - x0, dy = a.top + a.height / 2 - 18 - y0;
+    const vol = p.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: 'translate(' + dx * 0.45 + 'px,' + (Math.min(dy, 0) * 0.5 - 70) + 'px) scale(1.15)', opacity: 1, offset: 0.45 },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.45)', opacity: 0.7 }
+    ], { duration: 620, easing: 'ease-in-out' });
+    vol.onfinish = () => {
+      p.remove();
+      cible.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.07)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'ease-out' });
+    };
+  }
+
+  /** Unité de la ligne en cours (une unité retirée du catalogue est gardée tant qu'on n'en choisit pas une autre). */
+  const UNITE_P = (f, p) => (p.uniteGardee != null ? p.uniteGardee : (f.unites[p.unite] || ''));
 
   /** Quantité proposée quand on choisit un type : celle du catalogue, sinon le premier raccourci. */
   function qteDefaut(f, t) {
@@ -1336,11 +1366,12 @@
       case 'type': {
         const f = famille(c.fam), t = f.types[Number(v)];
         // saisie « Clavier » : les options sont exclusives, la première est choisie d'office
-        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: f.saisie === 'clavier' && t.options.length ? [t.options[0]] : [], neuf: true };
+        const editId = c.pend && c.pend.editId;
+        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: f.saisie === 'clavier' && t.options.length ? [t.options[0]] : [], neuf: true, editId };
         rendreTravail(); if (f.saisie === 'clavier') rendreModalQte(); break;
       }
       case 'mq-annuler': c.pend = null; $('#calque').innerHTML = ''; rendreTravail(); break;
-      case 'unite': c.pend.unite = Number(v); if (modalQteOuverte()) rendreModalQte(); else rendreTravail(); break;
+      case 'unite': c.pend.unite = Number(v); c.pend.uniteGardee = null; if (modalQteOuverte()) rendreModalQte(); else rendreTravail(); break;
       case 'moins': if (c.pend.qte > 1) c.pend.qte--; c.pend.neuf = false; rendreTravail(); break;
       case 'plus': c.pend.qte++; rendreTravail(); break;
       case 'qte': c.pend.qte = Number(v); rendreTravail(); break;
@@ -1363,11 +1394,31 @@
       case 'ajouter': {
         const f = famille(c.fam), p = c.pend;
         if (!p || !(p.qte > 0)) { toast('Tapez une quantité'); break; }
-        c.panier.push({ id: c.nid++, famille_id: f.id, type: p.type, quantite: p.qte, unite: f.unites[p.unite] || '', options: p.opts.slice() });
-        c.pend = null; if (modalQteOuverte()) { $('#calque').innerHTML = ''; toast('Ajouté au panier'); }
-        rendreTravail(); majPartielle(); break;
+        const ligne = { famille_id: f.id, type: p.type, quantite: p.qte, unite: UNITE_P(f, p), options: p.opts.slice() };
+        const src = $('#calque-qte .mq-ok') || $('.barre-ajout .ajouter'), depart = src ? src.getBoundingClientRect() : null;
+        const k = p.editId ? c.panier.findIndex((l) => l.id === p.editId) : -1;
+        if (k >= 0) c.panier[k] = Object.assign({ id: p.editId }, ligne); else c.panier.push(Object.assign({ id: c.nid++ }, ligne));
+        c.pend = null; if (modalQteOuverte()) { $('#calque').innerHTML = ''; toast(k >= 0 ? 'Panier mis à jour' : 'Ajouté au panier'); } else if (k >= 0) toast('Panier mis à jour');
+        if (k >= 0 && modeEtapes()) c.onglet = 'verifier';
+        rendreTravail(); majPartielle();
+        if (depart) volerVersPanier(depart, f.texte, ligne.quantite, k >= 0 ? k : c.panier.length - 1);
+        break;
       }
-      case 'retirer': c.panier = c.panier.filter((l) => l.id !== Number(v)); majPartielle(); break;
+      case 'retirer': c.panier = c.panier.filter((l) => l.id !== Number(v)); if (c.pend && c.pend.editId === Number(v)) { c.pend = null; rendreTravail(); } majPartielle(); break;
+      case 'modif-ligne': {
+        // la ligne reste dans le panier ; elle n'est remplacée qu'au moment de « Mettre à jour le panier »
+        const l = c.panier.find((x) => x.id === Number(v)); if (!l) break;
+        const f = famille(l.famille_id);
+        if (!f) { toast('Cette famille n’est plus au catalogue : retirez la ligne puis ajoutez un autre produit'); break; }
+        const ui = f.unites.indexOf(l.unite);
+        c.fam = f.id; c.onglet = 'panier';
+        c.pend = { type: l.type, unite: ui >= 0 ? ui : 0, qte: l.quantite, opts: l.options.slice(), neuf: true, editId: l.id, uniteGardee: ui >= 0 ? null : l.unite };
+        rendreOnglets(); rendreTravail(); majPartielle();
+        if (ui < 0) toast('L’unité « ' + l.unite + ' » n’est plus au catalogue : elle est gardée si vous ne la changez pas');
+        if (f.saisie === 'clavier') rendreModalQte();
+        break;
+      }
+      case 'annuler-modif': c.pend = null; rendreTravail(); majPartielle(); break;
       case 'enregistrer': enregistrer(); break;
       case 'installer-lien': {
         let u; try { u = new URL(($('#lien-install').value || '').trim()); } catch (e) { toast('Lien non reconnu'); break; }

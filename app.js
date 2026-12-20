@@ -886,14 +886,14 @@
     return '<div class="calque" id="calque-qte"><div class="boite modal-qte" role="dialog" aria-modal="true" aria-label="Quantité : ' + esc(p.type) + '">' +
       '<div class="mq-titre" style="color:' + esc(f.texte) + '"><span class="mq-fam" style="background:' + esc(f.fond) + '">' + esc(f.nom) + '</span><b>' + esc(p.type) + '</b></div>' +
       (t.options.length
-        ? '<div class="mq-zone"><span class="etiquette">Options</span><div class="ligne-flex">' + t.options.map((o, i) => '<button class="puce' + (p.opts.indexOf(o) >= 0 ? ' on' : '') + '" data-a="option" data-v="' + i + '" aria-pressed="' + (p.opts.indexOf(o) >= 0) + '">' + esc(o) + '</button>').join('') + '</div></div>'
+        ? '<div class="mq-zone"><span class="etiquette">Option (une seule)</span><div class="ligne-flex" role="radiogroup">' + t.options.map((o, i) => '<button class="puce' + (p.opts.indexOf(o) >= 0 ? ' on' : '') + '" role="radio" data-a="option" data-v="' + i + '" aria-checked="' + (p.opts.indexOf(o) >= 0) + '">' + esc(o) + '</button>').join('') + '</div></div>'
         : '') +
-      '<div class="pq-milieu"><div class="pq-affichage"><b class="' + (p.qte ? '' : 'zero') + '">' + (p.qte || 0) + '</b><span>' + esc(uniteAff(p.qte || 0, f.unites[p.unite] || '')) + '</span></div>' +
+      '<div class="pq-milieu"><div class="pq-affichage" style="background:' + esc(f.fond) + ';color:' + esc(f.texte) + '" aria-live="polite"><em>Commande :</em><b class="' + (p.qte ? '' : 'zero') + '">' + (p.qte || 0) + '</b><span>' + esc(uniteAff(p.qte || 0, f.unites[p.unite] || '')) + '</span></div>' +
         '<div class="clavier pq">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) =>
           '<button data-a="pq" data-v="' + k + '"' + (k === 'C' ? ' aria-label="Remettre à zéro" class="fn"' : (k === '⌫' ? ' aria-label="Effacer le dernier chiffre" class="fn"' : '')) + '>' + k + '</button>').join('') + '</div></div>' +
       '<div class="mq-zone"><span class="etiquette">Unité</span><div class="ligne-flex">' + f.unites.map((u, i) => '<button class="puce' + (p.unite === i ? ' on' : '') + '" data-a="unite" data-v="' + i + '" aria-pressed="' + (p.unite === i) + '">' + esc(u) + '</button>').join('') + '</div></div>' +
       '<div class="actions"><button class="btn" data-a="mq-annuler">Annuler</button>' +
-        '<button class="btn plein mq-ok" data-a="ajouter"' + (p.qte > 0 ? '' : ' disabled') + '>Confirmer<span>' + esc(p.qte > 0 ? detail : 'tapez une quantité') + '</span></button></div>' +
+        '<button class="btn mq-ok" data-a="ajouter" style="background:' + esc(f.texte) + ';border-color:' + esc(f.texte) + ';color:#fff"' + (p.qte > 0 ? '' : ' disabled') + '><b><span class="plus" aria-hidden="true">+</span> Ajouter au panier</b><span>' + esc(p.qte > 0 ? detail : 'tapez une quantité') + '</span></button></div>' +
       '</div></div>';
   }
   const modalQteOuverte = () => !!$('#calque-qte');
@@ -1333,7 +1333,8 @@
       case 'famille': c.fam = v; c.pend = null; rendreTravail(); break;
       case 'type': {
         const f = famille(c.fam), t = f.types[Number(v)];
-        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: [], neuf: true };
+        // saisie « Clavier » : les options sont exclusives, la première est choisie d'office
+        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: f.saisie === 'clavier' && t.options.length ? [t.options[0]] : [], neuf: true };
         rendreTravail(); if (f.saisie === 'clavier') rendreModalQte(); break;
       }
       case 'mq-annuler': c.pend = null; $('#calque').innerHTML = ''; rendreTravail(); break;
@@ -1352,9 +1353,10 @@
       }
       case 'option': {
         const t = famille(c.fam).types.find((x) => x.nom === c.pend.type), o = t.options[Number(v)];
+        if (modalQteOuverte()) { c.pend.opts = [o]; rendreModalQte(); break; }   // une seule option à la fois
         const i = c.pend.opts.indexOf(o);
         if (i >= 0) c.pend.opts.splice(i, 1); else c.pend.opts.push(o);
-        if (modalQteOuverte()) rendreModalQte(); else rendreTravail(); break;
+        rendreTravail(); break;
       }
       case 'ajouter': {
         const f = famille(c.fam), p = c.pend;

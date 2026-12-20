@@ -620,3 +620,12 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
   .modal-qte .pq-affichage b{font-size:40px}
   .modal-qte .actions .btn{min-height:50px}
 }
+/* Fenêtre « Clavier » : l'affichage de la quantité ne ressemble pas à une touche */
+.modal-qte .pq-affichage{border:0;border-radius:16px;gap:2px}
+.modal-qte .pq-affichage em{font-style:normal;font-size:14px;font-weight:700;opacity:.85;margin-bottom:4px}
+.modal-qte .pq-affichage b{color:inherit}
+.modal-qte .pq-affichage b.zero{color:inherit;opacity:.35}
+.modal-qte .pq-affichage span{color:inherit;opacity:.85}
+/* « Ajouter au panier » de la fenêtre Clavier : couleur de la famille, comme en saisie Normale */
+.mq-ok b{font-size:18px;display:flex;align-items:center;gap:6px}
+.mq-ok .plus{font-size:24px;line-height:1;font-weight:700}

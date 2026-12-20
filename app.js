@@ -370,12 +370,14 @@
     const c = S.cmd, F = S.donnees.familles;
     if (!c.fam && F.length) c.fam = F[0].id;
     const f = famille(c.fam);
-    let h = '<div class="grille g6">' + F.map((x) => '<button class="famille" data-a="famille" data-v="' + x.id + '" style="background:' + esc(x.fond) + ';color:' + esc(x.texte) + ';border-color:' + (x.id === c.fam ? esc(x.texte) : 'transparent') + '">' + esc(x.nom) + '</button>').join('') + '</div>';
+    let h = '<div class="grille familles" style="grid-template-columns:repeat(' + Math.min(Math.max(F.length, 1), 7) + ',minmax(0,1fr))">' + F.map((x) => '<button class="famille" data-a="famille" data-v="' + x.id + '" style="background:' + esc(x.fond) + ';color:' + esc(x.texte) + ';border-color:' + (x.id === c.fam ? esc(x.texte) : 'transparent') + '">' + esc(x.nom) + '</button>').join('') + '</div>';
     if (!f) return h;
     h += '<div class="etiquette">' + esc(f.nom) + ' — choisir le type</div><div class="grille g3">' +
       f.types.map((t, i) => '<button class="puce type' + (c.pend && c.pend.type === t.nom ? ' on' : '') + '" data-a="type" data-v="' + i + '">' + esc(t.nom) + '</button>').join('') + '</div>';
     const p = c.pend;
-    if (p) {
+    if (f.saisie === 'clavier') {
+      h += '<div class="etiquette astuce">Touchez un type : une fenêtre s’ouvre pour taper la quantité.</div>';
+    } else if (p) {
       const t = f.types.find((x) => x.nom === p.type) || { options: [] };
       h += '<div class="reglage"><div class="ligne-flex"><b style="font-size:17px;margin-right:6px">' + esc(p.type) + '</b>' +
         f.unites.map((u, i) => '<button class="puce' + (p.unite === i ? ' on' : '') + '" data-a="unite" data-v="' + i + '">' + esc(u) + '</button>').join('') + '</div>' +
@@ -868,10 +870,34 @@
       '<div class="ligne-flex">' + ajoutInline('type', 'type de produit') + '</div>' +
       '<div class="grille-2"><div><div class="etiquette">Unités proposées (au moins une)</div><div class="ligne-flex">' + puces(f.unites, 'cat-unite-suppr', '', f.unites.length > 1) + ajoutInline('unite', 'unité') + '</div></div>' +
       '<div><div class="etiquette">Raccourcis de quantité</div><div class="ligne-flex">' + puces(f.raccourcis.map(String), 'cat-racc-suppr') + ajoutInline('racc', 'nombre', 'n') + '</div></div></div>' +
+      '<div><div class="etiquette">Saisie de la quantité dans « Nouvelle commande »</div><div class="ligne-flex">' +
+        [['normale', 'Normale', '− / + et raccourcis'], ['clavier', 'Clavier', 'pavé numérique']].map((m) =>
+          '<button class="puce saisie-choix' + ((f.saisie || 'normale') === m[0] ? ' on' : '') + '" data-a="cat-saisie" data-v="' + m[0] + '" aria-pressed="' + ((f.saisie || 'normale') === m[0]) + '"><b>' + m[1] + '</b><span>' + m[2] + '</span></button>').join('') + '</div></div>' +
       '<div class="etiquette" style="font-weight:500">Chaque changement est enregistré automatiquement. Les réservations déjà prises gardent leurs produits et unités.</div>';
     el.scrollTop = defil;
     const a = $('#cat-ajout'); if (a) a.focus({ preventScroll: true });
   }
+
+  /** Fenêtre « Clavier » : options en haut, clavier numérique au milieu, unités en bas, Annuler / Confirmer. */
+  function htmlModalQte() {
+    const c = S.cmd, f = famille(c.fam), p = c.pend;
+    const t = f.types.find((x) => x.nom === p.type) || { options: [] };
+    const detail = (p.qte || 0) + ' ' + uniteAff(p.qte || 0, f.unites[p.unite] || '') + (p.opts.length ? ' · ' + p.opts.join(', ') : '');
+    return '<div class="calque" id="calque-qte"><div class="boite modal-qte" role="dialog" aria-modal="true" aria-label="Quantité : ' + esc(p.type) + '">' +
+      '<div class="mq-titre" style="color:' + esc(f.texte) + '"><span class="mq-fam" style="background:' + esc(f.fond) + '">' + esc(f.nom) + '</span><b>' + esc(p.type) + '</b></div>' +
+      (t.options.length
+        ? '<div class="mq-zone"><span class="etiquette">Options</span><div class="ligne-flex">' + t.options.map((o, i) => '<button class="puce' + (p.opts.indexOf(o) >= 0 ? ' on' : '') + '" data-a="option" data-v="' + i + '" aria-pressed="' + (p.opts.indexOf(o) >= 0) + '">' + esc(o) + '</button>').join('') + '</div></div>'
+        : '') +
+      '<div class="pq-milieu"><div class="pq-affichage"><b class="' + (p.qte ? '' : 'zero') + '">' + (p.qte || 0) + '</b><span>' + esc(uniteAff(p.qte || 0, f.unites[p.unite] || '')) + '</span></div>' +
+        '<div class="clavier pq">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) =>
+          '<button data-a="pq" data-v="' + k + '"' + (k === 'C' ? ' aria-label="Remettre à zéro" class="fn"' : (k === '⌫' ? ' aria-label="Effacer le dernier chiffre" class="fn"' : '')) + '>' + k + '</button>').join('') + '</div></div>' +
+      '<div class="mq-zone"><span class="etiquette">Unité</span><div class="ligne-flex">' + f.unites.map((u, i) => '<button class="puce' + (p.unite === i ? ' on' : '') + '" data-a="unite" data-v="' + i + '" aria-pressed="' + (p.unite === i) + '">' + esc(u) + '</button>').join('') + '</div></div>' +
+      '<div class="actions"><button class="btn" data-a="mq-annuler">Annuler</button>' +
+        '<button class="btn plein mq-ok" data-a="ajouter"' + (p.qte > 0 ? '' : ' disabled') + '>Confirmer<span>' + esc(p.qte > 0 ? detail : 'tapez une quantité') + '</span></button></div>' +
+      '</div></div>';
+  }
+  const modalQteOuverte = () => !!$('#calque-qte');
+  function rendreModalQte() { $('#calque').innerHTML = htmlModalQte(); }
 
   /** Quantité proposée quand on choisit un type : celle du catalogue, sinon le premier raccourci. */
   function qteDefaut(f, t) {
@@ -905,7 +931,7 @@
       case 'cat-fam': C.sel = v; C.ajout = null; rendreCatFamilles(); rendreCatDetail(); return true;
       case 'cat-fam-ajout': {
         const p = PALETTE[C.familles.length % PALETTE.length];
-        const nf = { id: idFamille('nouvelle'), nom: 'Nouvelle famille', fond: p[0], texte: p[1], unites: ['pièce'], raccourcis: [1, 2, 3, 6], types: [] };
+        const nf = { id: idFamille('nouvelle'), nom: 'Nouvelle famille', fond: p[0], texte: p[1], unites: ['pièce'], raccourcis: [1, 2, 3, 6], saisie: 'normale', types: [] };
         C.familles.push(nf); C.sel = nf.id; catChange(true); setTimeout(() => { const i = $('#cat-nom'); if (i) { i.focus(); i.select(); } }, 50); return true;
       }
       case 'cat-fam-suppr':
@@ -926,6 +952,7 @@
       case 'cat-qd': { const [i, d] = v.split('|').map(Number), t = f.types[i]; t.qte = Math.max(1, qteDefaut(f, t) + d); catChange(false); return true; }
       case 'cat-opt-suppr': f.types[+el.dataset.i].options.splice(+v, 1); catChange(false); return true;
       case 'cat-unite-suppr': if (f.unites.length > 1) { f.unites.splice(+v, 1); catChange(false); } return true;
+      case 'cat-saisie': f.saisie = v === 'clavier' ? 'clavier' : 'normale'; catChange(false); return true;
       case 'cat-racc-suppr': f.raccourcis.splice(+v, 1); catChange(false); return true;
       case 'cat-ajout': C.ajout = { cle: v }; rendreCatDetail(); return true;
       case 'cat-ajout-ok': validerAjoutCat(); return true;
@@ -1306,23 +1333,35 @@
       case 'famille': c.fam = v; c.pend = null; rendreTravail(); break;
       case 'type': {
         const f = famille(c.fam), t = f.types[Number(v)];
-        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: [] };
-        rendreTravail(); break;
+        c.pend = { type: t.nom, unite: 0, qte: qteDefaut(f, t), opts: [], neuf: true };
+        rendreTravail(); if (f.saisie === 'clavier') rendreModalQte(); break;
       }
-      case 'unite': c.pend.unite = Number(v); rendreTravail(); break;
-      case 'moins': if (c.pend.qte > 1) c.pend.qte--; rendreTravail(); break;
+      case 'mq-annuler': c.pend = null; $('#calque').innerHTML = ''; rendreTravail(); break;
+      case 'unite': c.pend.unite = Number(v); if (modalQteOuverte()) rendreModalQte(); else rendreTravail(); break;
+      case 'moins': if (c.pend.qte > 1) c.pend.qte--; c.pend.neuf = false; rendreTravail(); break;
       case 'plus': c.pend.qte++; rendreTravail(); break;
       case 'qte': c.pend.qte = Number(v); rendreTravail(); break;
+      case 'pq': {   // clavier de quantité : le premier chiffre remplace la quantité proposée
+        const p = c.pend; let q = p.neuf ? '' : String(p.qte || '');
+        if (v === 'C') q = ''; else if (v === '⌫') q = q.slice(0, -1); else if (q.length < 4) q = (q === '0' ? '' : q) + v;
+        p.qte = Number(q) || 0; p.neuf = false;
+        // mise à jour partielle : le clavier n'est pas redessiné, pour garder l'effet du toucher
+        const tmp = document.createElement('div'); tmp.innerHTML = htmlModalQte();
+        ['.pq-affichage', '.mq-ok'].forEach((sel) => { const a = $('#calque-qte ' + sel), b = tmp.querySelector(sel); if (a && b) a.replaceWith(b); });
+        break;
+      }
       case 'option': {
         const t = famille(c.fam).types.find((x) => x.nom === c.pend.type), o = t.options[Number(v)];
         const i = c.pend.opts.indexOf(o);
         if (i >= 0) c.pend.opts.splice(i, 1); else c.pend.opts.push(o);
-        rendreTravail(); break;
+        if (modalQteOuverte()) rendreModalQte(); else rendreTravail(); break;
       }
       case 'ajouter': {
         const f = famille(c.fam), p = c.pend;
+        if (!p || !(p.qte > 0)) { toast('Tapez une quantité'); break; }
         c.panier.push({ id: c.nid++, famille_id: f.id, type: p.type, quantite: p.qte, unite: f.unites[p.unite] || '', options: p.opts.slice() });
-        c.pend = null; rendreTravail(); majPartielle(); break;
+        c.pend = null; if (modalQteOuverte()) { $('#calque').innerHTML = ''; toast('Ajouté au panier'); }
+        rendreTravail(); majPartielle(); break;
       }
       case 'retirer': c.panier = c.panier.filter((l) => l.id !== Number(v)); majPartielle(); break;
       case 'enregistrer': enregistrer(); break;

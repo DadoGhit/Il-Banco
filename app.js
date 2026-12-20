@@ -174,7 +174,7 @@
       (e ? '<button class="moi" data-a="changer-employe" aria-label="Utilisateur : ' + esc(e.nom) + '. Toucher pour changer"><span class="avatar" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span><b>' + esc(e.nom) + '</b><span class="changer">changer</span></button>' : '') +
       NAV.map((n) => '<button class="nav' + (S.vue === n[0] ? ' actif' : '') + '" data-a="nav" data-v="' + n[0] + '">' + SVG(ICONES[n[0]]) + n[1] + '</button>').join('') +
       '<div class="espace"></div>' +
-      '<div class="logo"><img src="icons/icon-192.png?v=2" alt="" width="56" height="56"><span>Il Banco<br>by Salute!</span></div>';
+      '<div class="logo"><img src="icons/icon-192.png?v=2" alt="" width="56" height="56"><span>Il Banco<br>by Salute!</span><small class="version">v' + VERSION_APPLI + '</small></div>';
   }
 
   /** Une commande est en cours dès qu'il y a un nom, un téléphone, un produit, une date ou une note (ou une modification ouverte). */
@@ -192,6 +192,8 @@
       '<div class="actions"><button class="btn" data-a="encours-nouvelle">' + (c.editId ? 'Abandonner la modification' : 'Effacer et recommencer') + '</button>' +
       '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
+
+  const VERSION_APPLI = '1.27';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
 
   /* ---------------- Rendu : vues ---------------- */
   function rendre() {
@@ -1422,7 +1424,12 @@
       $('#vue').innerHTML = '<div class="bientot"><h1>Connexion impossible</h1><div>' + esc(e.message) + '</div><button class="btn plein" onclick="location.reload()">Réessayer</button></div>';
     }
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // vérifie à chaque ouverture s'il existe une nouvelle version, et recharge une fois quand elle est installée
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => { try { reg.update(); } catch (e) { /* ignoré */ } }).catch(() => {});
+    let recharge = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (recharge) return; recharge = true; location.reload(); });
+  }
   window.ILBANCO = { S: S, etat: etat };
   demarrer();
 })();

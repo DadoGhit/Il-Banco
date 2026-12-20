@@ -559,3 +559,6 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
   .retrait > :last-child{flex-shrink:0}
 }
 @media (max-width:980px){ .prod-blocs{flex:none} }
+
+/* Listes qui défilent (retraits, panier) : chaque ligne garde la hauteur de son contenu */
+.lignes > *{flex-shrink:0}

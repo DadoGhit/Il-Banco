@@ -653,3 +653,5 @@ h1,h2{font-family:Archivo,Inter,sans-serif;margin:0}
 html,body{overflow:hidden;height:100%}
 /* Animation : pastille qui vole vers le panier */
 .pastille-vol{position:fixed;z-index:9999;width:36px;height:36px;border-radius:18px;color:#fff;display:flex;align-items:center;justify-content:center;font:700 16px Archivo,sans-serif;pointer-events:none;box-shadow:0 4px 12px rgba(28,27,25,.25)}
+/* Beaucoup de familles par ligne : texte un peu plus petit, retour à la ligne permis */
+.familles.serre .famille{font-size:13px;padding:6px 3px;line-height:1.2}

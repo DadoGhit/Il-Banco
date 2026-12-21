@@ -195,7 +195,7 @@
       '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
 
-  const VERSION_APPLI = '1.28';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
+  const VERSION_APPLI = '1.29';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
 
   /* ---------------- Rendu : vues ---------------- */
   function rendre() {
@@ -374,7 +374,8 @@
     const c = S.cmd, F = S.donnees.familles;
     if (!c.fam && F.length) c.fam = F[0].id;
     const f = famille(c.fam);
-    let h = '<div class="grille familles" style="grid-template-columns:repeat(' + Math.min(Math.max(F.length, 1), 7) + ',minmax(0,1fr))">' + F.map((x) => '<button class="famille" data-a="famille" data-v="' + x.id + '" style="background:' + esc(x.fond) + ';color:' + esc(x.texte) + ';border-color:' + (x.id === c.fam ? esc(x.texte) : 'transparent') + '">' + esc(x.nom) + '</button>').join('') + '</div>';
+    const parLigne = Math.min(10, Math.max(3, Number(S.donnees.reglages.familles_par_ligne) || 7));
+    let h = '<div class="grille familles' + (parLigne >= 8 ? ' serre' : '') + '" style="grid-template-columns:repeat(' + Math.min(Math.max(F.length, 1), parLigne) + ',minmax(0,1fr))">' + F.map((x) => '<button class="famille" data-a="famille" data-v="' + x.id + '" style="background:' + esc(x.fond) + ';color:' + esc(x.texte) + ';border-color:' + (x.id === c.fam ? esc(x.texte) : 'transparent') + '">' + esc(x.nom) + '</button>').join('') + '</div>';
     if (!f) return h;
     h += '<div class="etiquette">' + esc(f.nom) + ' — choisir le type</div><div class="grille g3">' +
       f.types.map((t, i) => '<button class="puce type' + (c.pend && c.pend.type === t.nom ? ' on' : '') + '" data-a="type" data-v="' + i + '">' + esc(t.nom) + '</button>').join('') + '</div>';
@@ -657,7 +658,7 @@
     const d = { employe: S.employe, code: S.acces.code, nom: $('#f-nom').value, telephone: $('#f-tel').value, note: $('#f-note').value };
     if (C.modal === 'modifier') d.id = C.fiche.client.id;
     try {
-      const r = await api('clients.enregistrer', d);
+      const r = await api('clients.enregistrer', d); syncClients();
       fermer(); C.info = d.nom.trim() + (d.id ? ' : fiche mise à jour' : ' ajouté(e) à la liste'); C.sel = r.id; C.fiche = null;
       await chargerClients(); chargerFiche(r.id);
     } catch (e) { $('#f-err').textContent = e.message; }
@@ -670,7 +671,7 @@
   }
   async function effacerClient() {
     const C = S.cli, c = C.fiche.client;
-    try { await api('clients.effacer', { employe: S.employe, code: S.acces.code, id: c.id }); fermer(); C.info = c.nom + ' a été effacé(e)'; C.sel = null; C.fiche = null; chargerClients(); }
+    try { await api('clients.effacer', { employe: S.employe, code: S.acces.code, id: c.id }); syncClients(); fermer(); C.info = c.nom + ' a été effacé(e)'; C.sel = null; C.fiche = null; chargerClients(); }
     catch (e) { $('#f-err').textContent = e.message; }
   }
 
@@ -729,7 +730,7 @@
     const C = S.cli; if (!C.imp || !C.imp.length) return;
     const b = $('#imp-ok'); b.disabled = true; b.textContent = 'Import…';
     try {
-      const r = await api('clients.importer', { employe: S.employe, code: S.acces.code, clients: C.imp });
+      const r = await api('clients.importer', { employe: S.employe, code: S.acces.code, clients: C.imp }); syncClients();
       fermer(); C.info = r.ajoutes + ' client' + (r.ajoutes > 1 ? 's importés' : ' importé') + (r.doublons ? ' · ' + r.doublons + ' déjà présent' + (r.doublons > 1 ? 's' : '') + ' ignoré' + (r.doublons > 1 ? 's' : '') : '') + (r.invalides ? ' · ' + r.invalides + ' invalide(s)' : '');
       chargerClients();
     } catch (e) { $('#f-err').textContent = e.message; b.disabled = false; b.textContent = 'Importer'; }
@@ -1021,7 +1022,7 @@
       if (S.reg.data) S.reg.data[cle] = valeur;
       const RG = S.donnees.reglages;
       if (cle === 'ouverture') RG.ouverture = valeur; if (cle === 'fermetures') RG.fermetures = valeur;
-      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'pas_creneaux') RG.pas_creneaux = valeur; if (cle === 'horaires') RG.horaires = valeur; if (cle === 'droits') RG.droits = valeur;
+      if (cle === 'seuil_alerte') RG.seuil_alerte = valeur; if (cle === 'pas_creneaux') RG.pas_creneaux = valeur; if (cle === 'horaires') RG.horaires = valeur; if (cle === 'familles_par_ligne') RG.familles_par_ligne = valeur; if (cle === 'droits') RG.droits = valeur;
       toast(msg || 'Enregistré');
     } catch (e) { toast('Non enregistré : ' + e.message); chargerReglages(); }
   }
@@ -1118,6 +1119,8 @@
       '<section class="carte" style="width:400px;flex-shrink:0"><h2>Fréquence des créneaux</h2><div class="etiquette">Un créneau de retrait toutes les…</div>' +
       '<div class="grille g5">' + PAS_PERMIS.map((p) => '<button class="puce' + (Number(D.pas_creneaux) === p ? ' on' : '') + '" data-a="reg-pas" data-v="' + p + '" style="min-height:56px;padding:6px 2px"><b>' + (p === 60 ? '1 h' : p + ' min') + '</b></button>').join('') + '</div>' +
       '<div class="etiquette" style="font-weight:500">Les réservations déjà prises gardent leur heure.</div>' +
+      '<h2 style="margin-top:8px">Écran de commande</h2><div class="etiquette">Familles par ligne (les boutons se partagent la largeur)</div>' +
+      '<div class="ligne-flex"><button class="pm" data-a="reg-fpl" data-v="-1" aria-label="Moins"' + ((D.familles_par_ligne || 7) <= 3 ? ' disabled' : '') + '>−</button><div class="qte">' + (D.familles_par_ligne || 7) + '</div><button class="pm" data-a="reg-fpl" data-v="1" aria-label="Plus"' + ((D.familles_par_ligne || 7) >= 10 ? ' disabled' : '') + '>+</button></div>' +
       '<h2 style="margin-top:8px">Alerte de créneau</h2><div class="etiquette">Alerter quand un créneau a déjà plus de… réservations</div>' +
       '<div class="ligne-flex"><button class="pm" data-a="reg-seuil" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.seuil_alerte + '</div><button class="pm" data-a="reg-seuil" data-v="1" aria-label="Plus">+</button></div>' +
       '<h2 style="margin-top:8px">Fermetures exceptionnelles</h2><div class="ligne-flex">' +
@@ -1189,6 +1192,7 @@
       case 'reg-h-copier': { const H = [0, 1, 2, 3, 4, 5, 6].map(() => JSON.parse(JSON.stringify(D.horaires[0]))); ecrireHoraires(H, 'Horaires du lundi appliqués à tous les jours'); return true; }
       case 'reg-ouv': { const p = v.split('|').map(Number), o = D.ouverture.map((x) => x.slice()); o[p[0]][p[1]] = o[p[0]][p[1]] ? 0 : 1; D.ouverture = o; rendreRegCorps(); ecrireReglage('ouverture', o, 'Horaires enregistrés'); return true; }
       case 'reg-pas': { const n = Number(v); D.pas_creneaux = n; rendreRegCorps(); ecrireReglage('pas_creneaux', n, 'Un créneau toutes les ' + (n === 60 ? 'heures' : n + ' minutes')); return true; }
+      case 'reg-fpl': { const n = Math.min(10, Math.max(3, (D.familles_par_ligne || 7) + Number(v))); D.familles_par_ligne = n; rendreRegCorps(); ecrireReglage('familles_par_ligne', n, n + ' familles par ligne'); return true; }
       case 'reg-seuil': { const n = Math.max(1, D.seuil_alerte + Number(v)); D.seuil_alerte = n; rendreRegCorps(); ecrireReglage('seuil_alerte', n, 'Alerte au-delà de ' + n + ' réservations'); return true; }
       case 'reg-effac': { const n = Math.min(60, Math.max(3, D.effacement_clients_mois + Number(v))); D.effacement_clients_mois = n; rendreRegCorps(); ecrireReglage('effacement_clients_mois', n, 'Effacement après ' + n + ' mois'); return true; }
       case 'reg-ferm-ajout': { const d = $('#reg-ferm').value; if (!d || D.fermetures.indexOf(d) >= 0) return true; D.fermetures = D.fermetures.concat([d]); rendreRegCorps(); ecrireReglage('fermetures', D.fermetures, 'Fermeture ajoutée'); return true; }
@@ -1210,6 +1214,40 @@
     if (navigator.vibrate) { try { navigator.vibrate(15); } catch (er) { /* ignoré */ } }
   });
 
+  /* ---------------- Liste des clients gardée sur la tablette ---------------- */
+  // Recherche instantanée sans attendre Google ; la liste est rechargée au démarrage,
+  // après chaque réservation enregistrée, après un changement dans l'écran Clients,
+  // et quand l'appli revient au premier plan si la dernière mise à jour date de plus de 5 minutes.
+  const CLIENTS_CLE = 'ilbanco.clients';
+  let CL = { a: null, liste: [] };
+  try { const x = JSON.parse(localStorage.getItem(CLIENTS_CLE) || 'null'); if (x && Array.isArray(x.liste)) CL = x; } catch (e) { /* ignoré */ }
+  let syncEnCours = null, syncHeure = 0;
+  function syncClients() {
+    if (!CFG) return Promise.resolve();
+    if (syncEnCours) return syncEnCours;
+    syncEnCours = api('clients.tous').then((r) => {
+      CL = { a: r.a, liste: r.clients };
+      syncHeure = Date.now();
+      try { localStorage.setItem(CLIENTS_CLE, JSON.stringify(CL)); } catch (e) { /* stockage plein : on garde la liste en mémoire */ }
+    }).catch(() => { /* hors ligne : on garde l'ancienne liste */ }).then(() => { syncEnCours = null; });
+    return syncEnCours;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - syncHeure > 5 * 60000) syncClients(); });
+  setInterval(() => { if (!document.hidden) syncClients(); }, 10 * 60000);   // l'autre tablette a peut-être ajouté des clients
+  const normaliserTxt = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  /** Même règle que le moteur : chiffres → début du numéro ; lettres → morceau du nom (accents et espaces ignorés). */
+  function chercherLocal(q) {
+    const num = chiffres(q), estNum = num.length === q.replace(/\s/g, '').length, n = normaliserTxt(q);
+    const res = [];
+    for (const c of CL.liste) {
+      const nom = normaliserTxt(c[1]);
+      const ok = estNum ? chiffres(c[2]).indexOf(num) === 0 : nom.indexOf(n) >= 0;
+      if (ok) res.push({ id: c[0], nom: c[1], telephone: c[2], nb: c[3], debut: !estNum && nom.indexOf(n) === 0 });
+    }
+    res.sort((a, b) => (b.debut - a.debut) || (b.nb - a.nb) || a.nom.localeCompare(b.nom, 'fr'));
+    return res.slice(0, 6);
+  }
+
   /* ---------------- Actions ---------------- */
   let rechercheTimer, rechercheNum = 0;
   /** Recherche des clients connus, par téléphone (clavier) ou par nom (champ texte). */
@@ -1218,6 +1256,7 @@
     clearTimeout(rechercheTimer);
     c.modeRecherche = mode;
     if (q.length < 2) { c.suggestions = []; c.recherche = false; rendreSuggestions(); return; }
+    if (CL.liste.length) { c.suggestions = chercherLocal(q); c.recherche = false; rendreSuggestions(); return; }   // liste locale : instantané
     c.recherche = true; rendreSuggestions();
     const n = ++rechercheNum;
     rechercheTimer = setTimeout(async () => {
@@ -1272,6 +1311,7 @@
         (r.avertissements || []).map((a) => '<p style="color:var(--ambre);font-weight:600">' + esc(a) + '</p>').join('') +
         '<div class="actions">' + (modif ? '<button class="btn plein" data-a="retour-liste">Retour aux réservations</button>' : '<button class="btn plein" data-a="suivante">Nouvelle commande</button>') + '</div></div></div>';
       S.cmd = commandeVide();
+      syncClients();   // un nouveau client, ou un compteur de réservations qui change
     } catch (e) {
       c.envoi = false; c.confirmeVide = false; rendreRecap(false);
       toast('Non enregistrée : ' + e.message);
@@ -1469,6 +1509,7 @@
     try {
       const r = await api('demarrage');
       S.donnees = r;
+      syncClients();
       if (!r.reglages.agenda_ok) toast('Attention : agenda Google introuvable, voir le guide d’installation');
       rendre();
     } catch (e) {

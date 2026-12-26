@@ -18,6 +18,7 @@
   const PREFIXES = { plat: 'Plateau ', lasa: 'Lasagnes ', foca: 'Focaccia ', vins: 'Vin ' };
   const SVG = (p, t) => '<svg width="' + (t || 28) + '" height="' + (t || 28) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + p + '</svg>';
   const ICONES = {
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     nouvelle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     production: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/>',
     reservations: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
@@ -213,7 +214,7 @@
       '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
 
-  const VERSION_APPLI = '1.30';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
+  const VERSION_APPLI = '1.31';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
 
   /* ---------------- Rendu : vues ---------------- */
   function rendre() {
@@ -456,10 +457,11 @@
   const FILTRES = [['auj', "Aujourd'hui"], ['demain', 'Demain'], ['semaine', '7 jours'], ['avenir', 'Tout à venir'], ['passees', '30 derniers jours']];
   const STATUTS = ['À préparer', 'Prête', 'Retirée'];
   const CLS_STATUT = { 'À préparer': 'st-a', 'Prête': 'st-p', 'Retirée': 'st-r' };
-  S.liste = { filtre: 'semaine', q: '', items: [], charge: false, confirm: null, occupe: {} };
+  S.liste = { filtre: 'semaine', q: '', items: [], charge: false, confirm: null, occupe: {}, renvois: {} };
   S.prod = { date: null, data: null, charge: false };
 
   function niveauMoi() { const e = S.donnees.employes.find((x) => x.nom === S.employe); return e ? e.niveau : ''; }
+  function peutRenvoyer() { const n = niveauMoi(); if (n === 'Gérant') return true; const d = S.donnees.reglages.droits; return !!(d && d.renvoyer && d.renvoyer[n]); }
   function peutAnnuler() { const n = niveauMoi(); if (n === 'Gérant') return true; const d = S.donnees.reglages.droits; return !!(d && d.annuler && d.annuler[n]); }
   function decale(n) { const d = new Date(); d.setHours(0, 0, 0, 0); return iso(new Date(d.getTime() + n * 864e5)); }
   function periode(f) {
@@ -506,18 +508,20 @@
         '<div class="heure">' + hLabel(r.heure) + '</div>' +
         '<div class="infos"><div class="nom">' + esc(r.nom) + ' <span>· ' + esc(r.telephone || 'sans téléphone') + '</span></div>' +
         '<div class="resume">' + htmlLignes(r, '<span class="sep"> + </span>') + '</div>' +
-        '<div class="meta">Réf. ' + esc(r.id) + ' · prise par ' + esc(r.employe) + (r.note ? ' · <b>Note :</b> ' + esc(r.note) : '') + (an && r.annule_par ? ' · annulée par ' + esc(r.annule_par) : '') + '</div></div>';
+        '<div class="meta">Réf. ' + esc(r.id) + ' · prise par ' + esc(r.employe) + (r.note ? ' · <b>Note :</b> ' + esc(r.note) : '') + (an && r.annule_par ? ' · annulée par ' + esc(r.annule_par) : '') +
+          (L.renvois[r.id] ? ' · <b class="renvoye">e-mail renvoyé à ' + esc(L.renvois[r.id]) + '</b>' : '') + '</div></div>';
+      const btnMail = peutRenvoyer() ? '<button class="btn renvoyer" data-a="renvoyer" data-v="' + r.id + '">' + SVG(ICONES.mail, 20) + '<span>Renvoyer</span></button>' : '';
       if (L.confirm === r.id) {
         h += '<span class="question">Annulation à la demande du client ?</span>' +
           '<button class="btn danger" data-a="annuler-oui" data-v="' + r.id + '">Oui</button>' +
           '<button class="btn danger" data-a="annuler-non" data-v="' + r.id + '">Non</button>' +
           '<button class="btn" data-a="annuler-retour">Ne pas annuler</button>';
       } else if (an) {
-        h += '<span class="statut st-x">' + esc(r.statut) + '</span><button class="btn" data-a="retablir" data-v="' + r.id + '">Rétablir</button>';
+        h += '<span class="statut st-x">' + esc(r.statut) + '</span><div class="actions-resa">' + btnMail + '<button class="btn" data-a="retablir" data-v="' + r.id + '">Rétablir</button></div>';
       } else {
         h += '<button class="statut ' + (CLS_STATUT[r.statut] || 'st-a') + '" data-a="statut" data-v="' + r.id + '" aria-label="Changer le statut">' + esc(r.statut) + '</button>' +
-          '<button class="btn" data-a="modifier" data-v="' + r.id + '">Modifier</button>' +
-          '<button class="corbeille grand" data-a="annuler" data-v="' + r.id + '" aria-label="Annuler la réservation">' + SVG(ICONES.corbeille, 24) + '</button>';
+          '<div class="actions-resa"><button class="btn" data-a="modifier" data-v="' + r.id + '">Modifier</button>' + btnMail +
+          '<button class="corbeille grand" data-a="annuler" data-v="' + r.id + '" aria-label="Annuler la réservation">' + SVG(ICONES.corbeille, 24) + '</button></div>';
       }
       h += '</div>';
     });
@@ -1094,6 +1098,7 @@
     const lignes = [
       ['Prendre et modifier des réservations', caseDroit('', '', 1, false), caseDroit('', '', 1, false)],
       ['Annuler ou rétablir une réservation', caseDroit('annuler', 'Employé', D.annuler['Employé'], true), caseDroit('annuler', 'Intervenant', D.annuler['Intervenant'], true)],
+      ['Renvoyer l’e-mail d’une réservation', caseDroit('renvoyer', 'Employé', (D.renvoyer || {})['Employé'], true), caseDroit('renvoyer', 'Intervenant', (D.renvoyer || {})['Intervenant'], true)],
       ['Modifier le Catalogue', caseDroit('', '', 0, false), caseDroit('catalogue', 'Intervenant', D.catalogue['Intervenant'], true)],
       ['Gérer la liste clients', caseDroit('', '', 0, false), caseDroit('clients', 'Intervenant', D.clients['Intervenant'], true)],
       ['Réglages : équipe, codes, Google, ouverture', caseDroit('', '', 0, false), caseDroit('', '', 0, false)]
@@ -1212,7 +1217,7 @@
         await chargerReglages(); return true;
       }
       case 'reg-droit': {
-        const p = v.split('|'), d = JSON.parse(JSON.stringify(D.droits)); d[p[0]][p[1]] = d[p[0]][p[1]] ? 0 : 1;
+        const p = v.split('|'), d = JSON.parse(JSON.stringify(D.droits)); d[p[0]] = d[p[0]] || {}; d[p[0]][p[1]] = d[p[0]][p[1]] ? 0 : 1;
         D.droits = d; rendreRegCorps(); await ecrireReglage('droits', d, 'Droits mis à jour'); return true;
       }
       case 'reg-code': {
@@ -1392,6 +1397,29 @@
         break;
       }
       case 'modifier': ouvrirModification(v); break;
+      case 'renvoyer': {
+        const r = S.liste.items.find((x) => x.id === v); if (!r) break;
+        if (!peutRenvoyer()) { toast('Votre niveau ne permet pas de renvoyer l’e-mail'); break; }
+        const an = annulee(r), dernier = S.liste.renvois[r.id] ? 'aujourd’hui à ' + S.liste.renvois[r.id] : r.email_le;
+        $('#calque').innerHTML = '<div class="calque"><div class="boite renvoi-boite" role="dialog" aria-labelledby="renvoi-titre">' +
+          '<div class="complet-tete"><span class="complet-ico bleu">' + SVG(ICONES.mail, 26) + '</span><div><h2 id="renvoi-titre">Renvoyer l’e-mail ' + (an ? 'd’annulation' : 'de confirmation') + ' ?</h2>' +
+          '<p>' + esc(r.nom) + ' · ' + esc(libelleDate(r.date)) + ' ' + hLabel(r.heure) + ' · Réf. ' + esc(r.id) + '</p></div></div>' +
+          '<div class="renvoi-info"><div class="etiquette">Envoyé à</div>l’adresse du gérant (Réglages › Google et e-mails)' +
+          '<div class="etiquette">Contenu</div>La commande telle qu’elle est maintenant : retrait, client, produits, note.' +
+          (dernier ? '<small>Dernier renvoi : ' + esc(dernier) + '</small>' : '') + '</div>' +
+          '<div class="actions"><button class="btn" data-a="renvoyer-non">Non</button><button class="btn bleu" data-a="renvoyer-oui" data-v="' + r.id + '">' + SVG(ICONES.mail, 20) + 'Renvoyer l’e-mail</button></div></div></div>';
+        break;
+      }
+      case 'renvoyer-non': $('#calque').innerHTML = ''; break;
+      case 'renvoyer-oui': {
+        $('#calque').innerHTML = '';
+        // l'enveloppe de la ligne montre la roue ; le reste de l'écran est bloqué pendant l'envoi
+        const b = document.querySelector('[data-a="renvoyer"][data-v="' + v + '"]');
+        if (b) b.classList.add('en-cours');
+        return api('resa.renvoyer', { id: v, employe: S.employe }).then((res) => {
+          S.liste.renvois[v] = res.heure; toast('E-mail de ' + v + ' renvoyé à ' + res.a); rendreListe();
+        }, (e) => toast('E-mail non envoyé : ' + e.message));
+      }
       case 'annuler':
         if (!peutAnnuler()) { toast('Votre niveau ne permet pas d’annuler une réservation'); break; }
         S.liste.confirm = v; rendreListe(); break;

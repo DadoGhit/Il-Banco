@@ -729,3 +729,31 @@ body.occupe #app [data-a]:not(.en-cours), body.occupe #calque [data-a]:not(.en-c
 
 .creneau.complet span{white-space:nowrap;font-size:12px;text-transform:uppercase;letter-spacing:.3px}
 .alerte-recap.rouge{background:var(--rouge-c);border-color:var(--rouge);color:var(--rouge-f)}
+/* v1.31 · renvoi de l'e-mail */
+.btn.renvoyer{color:#1F4E78;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.bleu{background:#1F4E78;border-color:#1F4E78;color:#fff;font-weight:700;gap:8px;flex:1.4}
+.complet-ico.bleu{background:#E2ECF6;color:#1F4E78}
+.renvoi-info{background:var(--fond);border-radius:14px;padding:12px 16px;font-size:15px;line-height:1.5}
+.renvoi-info .etiquette{margin-top:6px}
+.renvoi-info .etiquette:first-child{margin-top:0}
+.renvoi-info small{display:block;margin-top:6px;color:var(--doux)}
+.renvoye{color:#1F4E78}
+.actions-resa{display:contents}
+.btn.renvoyer.en-cours::after{border-color:rgba(31,78,120,.25);border-top-color:#1F4E78}
+/* petite tablette en portrait : une carte par commande, gros boutons en bas */
+@media (orientation:portrait) and (max-width:739px){
+  .resa{display:grid;grid-template-columns:66px minmax(0,1fr) auto;gap:8px 12px;align-items:start;padding:12px 14px}
+  .resa .heure{width:auto;grid-column:1;grid-row:1}
+  .resa .infos{min-width:0;grid-column:2;grid-row:1}
+  .resa .statut{grid-column:3;grid-row:1}
+  .resa .resume{border-top:1px solid #ECE8E1;padding-top:6px;margin-top:6px}
+  .resa .resume .sep{display:block;height:0;overflow:hidden}
+  .resa .actions-resa{display:grid;grid-column:1 / -1;grid-template-columns:1.2fr 1fr 64px;gap:8px}
+  .resa.annulee .actions-resa{grid-template-columns:1fr 1fr}
+  .resa .actions-resa .btn,.resa .actions-resa .corbeille{width:auto;min-height:52px;height:52px}
+  .resa .question{grid-column:1 / -1;max-width:none}
+  .resa.attente{grid-template-columns:66px minmax(0,1fr)}
+  .resa.attente .attente-msg{grid-column:1 / -1;max-width:none}
+  #filtres{display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #filtres .puce:last-child{grid-column:span 2}
+}

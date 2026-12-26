@@ -3,7 +3,7 @@
    Avec le code d'un Gérant ou d'un Intervenant : tout est visible, appel, note, annulation. */
 (function () {
   'use strict';
-  const VERSION_APPLI = '1.30';
+  const VERSION_APPLI = '1.31';
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const pad = (n) => ('0' + n).slice(-2);
@@ -23,6 +23,7 @@
     ouvert: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
     retour: '<path d="M15 5l-7 7 7 7"/>',
     tel: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     corbeille: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     crayon: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>',
     fleche: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>'
@@ -63,7 +64,8 @@
     noteEdit: null,          // texte en cours de modification
     attente: {},             // id -> 'annuler' : en attente de Google
     rech: { q: '', filtre: 'avenir', items: null, charge: false },
-    pin: null                // saisie du code
+    pin: null,               // saisie du code
+    renvois: {}              // id -> heure du renvoi de l'e-mail
   };
   const INACTIF_MS = 10 * 60 * 1000;
   let dernierGeste = Date.now();
@@ -127,7 +129,7 @@
     const el = $('#tel');
     if (!CFG) { el.innerHTML = '<div class="vide-ecran"><img src="icons/icon-192.png?v=2" alt="" width="72" height="72"><h1>Il Banco · Réservations</h1><p>Ce téléphone n’est pas encore relié à la boutique. Collez ici le lien d’installation « téléphone » reçu du gérant.</p>' +
       '<label for="lien" class="cache">Lien d’installation</label><input id="lien" class="champ-lien" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/tel.html?api=…&cle=…">' +
-      '<button class="btn plein" data-a="installer">Relier ce téléphone</button></div>'; return; }
+      '<button class="btn plein" data-a="installer">Relier ce téléphone</button><p class="version">v' + VERSION_APPLI + '</p></div>'; return; }
     if (S.vue === 'detail') return rendreDetail();
     if (S.vue === 'recherche') return rendreRecherche();
     rendreListe();
@@ -159,7 +161,8 @@
       }).join('') + '</nav>' +
       '<div class="info"><span>' + dateLongue(S.jour) + ' · ' + n + ' retrait' + (n > 1 ? 's' : '') + '</span><span>' + (S.charge ? 'actualisation…' : S.a ? 'à jour à ' + esc(S.a) : '') + '</span></div>' +
       '<main class="liste">' + (S.charge && !S.items.length ? '<div class="rien">Chargement…</div>' : items.length ? actives.concat(ann).map((r) => carte(r)).join('') : '<div class="rien">Aucun retrait ce jour-là.</div>') +
-      (S.acces ? '' : '<p class="pied">Lecture seule : noms et numéros masqués. Le code d’un gérant ou d’un intervenant affiche tout.</p>') + '</main>';
+      (S.acces ? '' : '<p class="pied">Lecture seule : noms et numéros masqués. Le code d’un gérant ou d’un intervenant affiche tout.</p>') +
+      '<p class="version"><img src="icons/icon-192.png?v=2" alt="" width="28" height="28">Il Banco by Salute! · v' + VERSION_APPLI + '</p></main>';
   }
 
   function rendreRecherche() {
@@ -208,6 +211,8 @@
     }
     h += '<section class="bloc petit">' + (A ? 'Prise par <b>' + esc(r.employe) + '</b>' + (an && r.annule_par ? ' · annulée par <b>' + esc(r.annule_par) + '</b>' : '') + '<br>' : '') +
       'Panier, date et heure se modifient sur la tablette.</section>';
+    if (A && A.peutRenvoyer && !att && S.noteEdit == null) h += '<button class="renvoyer-cmd" data-a="renvoyer" data-v="' + esc(r.id) + '">' + SVG(IC.mail, 20) + '<span>Renvoyer l’e-mail ' + (an ? 'd’annulation' : 'de confirmation') + '</span></button>' +
+      (S.renvois[r.id] ? '<div class="renvoye">E-mail renvoyé à ' + esc(S.renvois[r.id]) + '</div>' : '');
     if (A && A.peutAnnuler && !an && !att && S.noteEdit == null) h += '<button class="annuler-cmd" data-a="annuler" data-v="' + esc(r.id) + '">' + SVG(IC.corbeille, 20) + 'Annuler la commande</button>';
     if (!A) h += '<p class="pied">Lecture seule. <button class="lien" data-a="code">Entrer un code</button> pour voir le nom et appeler.</p>';
     h += '</main>';
@@ -233,7 +238,7 @@
     P.verif = true; rendrePin();
     try {
       const r = await api('tel.acces', { code: P.s });
-      S.acces = { code: P.s, nom: r.nom, niveau: r.niveau, peutAnnuler: !!r.peutAnnuler };
+      S.acces = { code: P.s, nom: r.nom, niveau: r.niveau, peutAnnuler: !!r.peutAnnuler, peutRenvoyer: !!r.peutRenvoyer };
       dernierGeste = Date.now(); fermer(); toast('Accès complet · ' + r.nom);
       S.rech.items = null; await charger(true); if (S.vue === 'recherche') chargerRecherche();
     } catch (e) { P.verif = false; P.s = ''; P.msg = e.message; rendrePin(); }
@@ -280,6 +285,20 @@
         } catch (e) { toast('Non enregistrée : ' + e.message); }
         rendre(); return;
       }
+      case 'renvoyer': {
+        const r = trouver(v); if (!r || !S.acces) return;
+        fenetre('<h2>Renvoyer l’e-mail ' + (annulee(r) ? 'd’annulation' : 'de confirmation') + ' ?</h2><p>' + esc(r.nom) + ' · ' + esc(nomJour(r.date)) + ' à ' + hLabel(r.heure) + ' · Réf. ' + esc(r.id) + '</p>' +
+          '<p>Il part à l’adresse du gérant, avec la commande telle qu’elle est maintenant.' + (r.email_le || S.renvois[r.id] ? '<br><small>Dernier renvoi : ' + esc(S.renvois[r.id] ? 'aujourd’hui à ' + S.renvois[r.id] : r.email_le) + '</small>' : '') + '</p>' +
+          '<div class="deux"><button class="btn" data-a="fermer">Non</button><button class="btn bleu" data-a="renvoyer-oui" data-v="' + esc(r.id) + '">' + SVG(IC.mail, 18) + 'Renvoyer</button></div>');
+        return;
+      }
+      case 'renvoyer-oui': {
+        fermer();
+        const b = document.querySelector('[data-a="renvoyer"][data-v="' + v + '"]'); if (b) b.classList.add('en-cours');
+        try { const res = await api('tel.renvoyer', { code: S.acces.code, id: v }); S.renvois[v] = res.heure; toast('E-mail renvoyé à ' + res.a); }
+        catch (e) { toast('E-mail non envoyé : ' + e.message); }
+        rendre(); return;
+      }
       case 'annuler': {
         const r = trouver(v); if (!r) return;
         fenetre('<h2>Annuler la commande ' + esc(r.id) + ' ?</h2><p>' + esc(r.nom) + ' · ' + esc(nomJour(r.date)) + ' à ' + hLabel(r.heure) + '. Elle sera retirée de l’agenda Google.</p>' +
@@ -312,7 +331,7 @@
     if (el.dataset.a === 'ouvrir') S.depuisRecherche = S.vue === 'recherche';
     const p = action(el.dataset.a, el.dataset.v);
     // la note et le chargement de la recherche bloquent l'écran ; une annulation ne bloque que sa ligne
-    if (p && typeof p.then === 'function' && ['note-ok', 'recherche'].indexOf(el.dataset.a) >= 0) {
+    if (p && typeof p.then === 'function' && ['note-ok', 'recherche', 'renvoyer-oui'].indexOf(el.dataset.a) >= 0) {
       occupe++; document.body.classList.add('occupe'); if (el.isConnected) el.classList.add('en-cours');
       const fin = () => { occupe = Math.max(0, occupe - 1); if (!occupe) { document.body.classList.remove('occupe'); document.querySelectorAll('.en-cours').forEach((x) => x.classList.remove('en-cours')); } };
       p.then(fin, fin);

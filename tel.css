@@ -128,3 +128,10 @@ body.occupe [data-a]:not(.en-cours){opacity:.45;transition:opacity .12s .2s}
 
 .champ-lien{width:100%;min-height:52px;border-radius:14px;border:2px solid var(--bord);background:#fff;padding:0 14px;font-size:16px}
 .vide-ecran .btn{width:100%}
+.version{display:flex;align-items:center;justify-content:center;gap:8px;margin:auto 0 0;padding-top:14px;font-size:12px;font-weight:600;color:#8A857C}
+.version img{border-radius:14px}
+.renvoyer-cmd{min-height:54px;border-radius:14px;border:2px solid #9DB9D3;background:#fff;color:#1F4E78;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
+.renvoyer-cmd.en-cours::after{border-color:rgba(31,78,120,.25);border-top-color:#1F4E78}
+.btn.bleu{border:0;background:#1F4E78;color:#fff;font-weight:700}
+.renvoye{font-size:13px;font-weight:700;color:#1F4E78;text-align:center;margin-top:-4px}
+.boite small{color:var(--doux)}

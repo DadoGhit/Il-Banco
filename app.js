@@ -107,16 +107,33 @@
     const C = creneauxJour(dateIso, true);
     return C[0].indexOf(h) >= 0 ? 0 : (C[1].indexOf(h) >= 0 ? 1 : -1);
   }
-  /** Créneau chargé : vibration une fois, et le bandeau d'alerte est amené à l'écran. */
-  function signalerConflit() {
+  /** Créneau complet : vibration, puis fenêtre « … est complet » (une fois par jour et heure). */
+  function signalerConflit(force) {
     const c = S.cmd, E = etat();
     if (!E.conflit) return;
     const cle = c.date + ' ' + c.heure;
-    if (c.alerteVue === cle) return;
+    if (c.alerteVue === cle && !force) return;
     c.alerteVue = cle;
     if (navigator.vibrate) { try { navigator.vibrate([60, 50, 60]); } catch (er) { /* ignoré */ } }
-    const b = $('#bandeau-conflit');
-    if (b) { b.classList.remove('secoue'); void b.offsetWidth; b.classList.add('secoue'); }
+    ouvrirComplet(c.heure);
+  }
+  /** Les heures libres (sous la limite) les plus proches d'une heure, sur le jour choisi. */
+  function heuresLibresProches(v, nb) {
+    const c = S.cmd, seuil = S.donnees.reglages.seuil_alerte, CJ = creneauxJour(c.date, true);
+    const maintenant = new Date(), estAuj = c.date === iso(maintenant), minNow = maintenant.getHours() * 60 + maintenant.getMinutes();
+    const cible = enMin(v);
+    return CJ[0].concat(CJ[1]).filter((x) => x !== v && ouvert(c.date, CJ[0].indexOf(x) >= 0 ? 0 : 1) && compteDe(x) < seuil && !(estAuj && enMin(x) <= minNow))
+      .sort((a, b) => Math.abs(enMin(a) - cible) - Math.abs(enMin(b) - cible)).slice(0, nb).sort();
+  }
+  function ouvrirComplet(v) {
+    const c = S.cmd, n = compteDe(v), seuil = S.donnees.reglages.seuil_alerte, alts = heuresLibresProches(v, 3);
+    $('#calque').innerHTML = '<div class="calque"><div class="boite complet-boite" role="alertdialog" aria-labelledby="complet-titre">' +
+      '<div class="complet-tete"><span class="complet-ico">' + SVG(ICONES.alerte, 28) + '</span><div><h2 id="complet-titre">' + hLabel(v) + ' est complet</h2>' +
+      '<p>' + esc(libelleDate(c.date)) + ' : déjà <b>' + n + ' réservation' + (n > 1 ? 's' : '') + '</b> (limite : ' + seuil + ')</p></div></div>' +
+      (alts.length ? '<div class="etiquette">Heures libres les plus proches</div><div class="grille g3">' +
+        alts.map((x) => '<button class="alt-libre" data-a="complet-alt" data-v="' + x + '"><b>' + hLabel(x) + '</b><span>' + (compteDe(x) ? compteDe(x) + ' rés.' : 'libre') + '</span></button>').join('') + '</div>'
+        : '<p>Aucune autre heure libre ce jour-là.</p>') +
+      '<div class="actions"><button class="btn" data-a="complet-autre">Autre heure</button><button class="btn garder-rouge" data-a="complet-garder" data-v="' + v + '">Garder ' + hLabel(v) + ' quand même</button></div></div></div>';
   }
   function ouvert(dateIso, demi) {
     const R = S.donnees.reglages;
@@ -152,14 +169,15 @@
     const noteOk = !!(c.note || '').trim();
     const nb = c.heure ? compteDe(c.heure) : 0;
     const seuil = S.donnees.reglages.seuil_alerte;
-    const conflit = !!(c.date && c.heure && c.compteDate === c.date && nb > seuil && !c.garder);
+    const complet = !!(c.date && c.heure && c.compteDate === c.date && nb >= seuil);
+    const conflit = complet && !c.garder;
     const manque = [];
     if (!nom) manque.push('nom du client');
     if (!telOk) manque.push('téléphone (10 chiffres)');
     if (!c.date) manque.push('date');
     if (!c.heure) manque.push('heure');
     if (!c.panier.length && !noteOk) manque.push('au moins un produit (ou une note)');
-    return { nom, telOk, nb, seuil, conflit, manque,
+    return { nom, telOk, nb, seuil, complet, conflit, manque,
       client: !!nom && telOk, retrait: !!(c.date && c.heure), panier: c.panier.length > 0 || noteOk, noteOk };
   }
 
@@ -195,7 +213,7 @@
       '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
 
-  const VERSION_APPLI = '1.29';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
+  const VERSION_APPLI = '1.30';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
 
   /* ---------------- Rendu : vues ---------------- */
   function rendre() {
@@ -273,8 +291,8 @@
     const def = [['client', 'Client', resumeClient, E.client], ['panier', 'Produits', '+ Ajouter un produit', E.panier], ['retrait', 'Retrait', resumeRetrait, E.retrait]];
     if (modeEtapes()) def.push(['verifier', 'Panier', resumePanier + (E.manque.length ? ' · ' + E.manque.length + ' à compléter' : ' · prêt'), E.manque.length === 0]);
     $('#onglets').innerHTML = def.map((d, i) => {
-      const charge = d[0] === 'retrait' && E.conflit;
-      const badge = d[0] === 'verifier' ? '' : (charge ? '<span class="badge charge">créneau chargé</span>' : (d[3] ? '<span class="badge ok">ok</span>' : '<span class="badge non">à faire</span>'));
+      const charge = d[0] === 'retrait' && E.complet;
+      const badge = d[0] === 'verifier' ? '' : (charge ? '<span class="badge complet">créneau complet</span>' : (d[3] ? '<span class="badge ok">ok</span>' : '<span class="badge non">à faire</span>'));
       const pret = d[0] === 'verifier' && d[3];
       return '<button class="onglet' + (c.onglet === d[0] ? ' actif' : '') + (pret ? ' pret' : '') + '" data-a="onglet" data-v="' + d[0] + '"><span class="t">' + (i + 1) + ' · ' + d[1] + badge + '</span><span class="r">' + esc(d[2]) + '</span></button>';
     }).join('');
@@ -345,26 +363,20 @@
     const bloc = (titre, liste, demi) => {
       if (!ouvert(c.date, demi)) return '<div class="etiquette">' + titre + '</div><div class="ferme">Fermé</div>';
       return '<div class="etiquette">' + titre + '</div><div class="grille g9' + (charge ? ' chargement' : '') + '">' + liste.map((v) => {
-        const n = compteDe(v), plein = n > S.donnees.reglages.seuil_alerte;
+        const n = charge ? 0 : compteDe(v), plein = !charge && n >= S.donnees.reglages.seuil_alerte;
         const passe = estAuj && (Number(v.slice(0, 2)) * 60 + Number(v.slice(3))) <= minNow;
-        return '<button class="puce creneau' + (plein ? ' charge' : '') + (c.heure === v ? ' on' : '') + '" data-a="heure" data-v="' + v + '"' + (passe ? ' disabled' : '') + '><b>' + hLabel(v) + '</b><span>' + (n ? n + ' rés.' : '') + '</span></button>';
+        return '<button class="puce creneau' + (plein ? ' complet' : '') + (c.heure === v ? ' on' : '') + '" data-a="heure" data-v="' + v + '"' + (passe ? ' disabled' : '') +
+          ' aria-label="' + hLabel(v) + (plein ? ', complet, ' + n + ' réservations' : n ? ', ' + n + ' réservation' + (n > 1 ? 's' : '') : ', libre') + '"><b>' + hLabel(v) + '</b><span>' + (plein ? 'complet' : n ? n + ' rés.' : '') + '</span></button>';
       }).join('') + '</div>';
     };
-    h += '<div class="ligne-flex"><span class="etiquette" style="flex:1">Le chiffre = réservations déjà prévues sur le créneau</span>' + (charge ? '<span class="etiquette">Vérification…</span>' : '') + '</div>';
+    const lim = S.donnees.reglages.seuil_alerte;
+    h += '<div class="legende-cr"><b>Limite : ' + lim + ' réservation' + (lim > 1 ? 's' : '') + ' par créneau</b><span><i class="lg-libre"></i>libre</span><span><i class="lg-libre">1</i>déjà réservé</span><span><i class="lg-complet">!</i>complet</span>' + (charge ? '<span class="verif">Vérification…</span>' : '') + '</div>';
     const CJ = creneauxJour(c.date, true), HJ = horairesJour(c.date), CR = CJ[0].concat(CJ[1]);
     h += bloc('Matin · ' + libH(HJ[0][0]) + ' – ' + libH(HJ[0][1]), CJ[0], 0);
     h += bloc('Après-midi · ' + libH(HJ[1][0]) + ' – ' + libH(HJ[1][1]), CJ[1], 1);
     const E = etat();
-    if (E.conflit) {
-      const versMin = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
-      const cible = versMin(c.heure);
-      const alts = CR.filter((v) => ouvert(c.date, CJ[0].indexOf(v) >= 0 ? 0 : 1) && compteDe(v) <= E.seuil - 1 && !(estAuj && versMin(v) <= minNow))
-        .sort((a, b) => Math.abs(versMin(a) - cible) - Math.abs(versMin(b) - cible)).slice(0, 3).sort();
-      h += '<div class="bandeau colle" id="bandeau-conflit" role="alert"><div class="titre ligne-flex">' + SVG(ICONES.alerte, 22) + 'Déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + ' ce jour-là</div>' +
-        '<div class="ligne-flex"><span class="etiquette" style="color:var(--ambre)">Proposer :</span>' +
-        alts.map((v) => '<button class="alt" data-a="heure" data-v="' + v + '">' + hLabel(v) + ' <span style="font-weight:500;font-size:13px">· ' + (compteDe(v) ? compteDe(v) + ' rés.' : 'libre') + '</span></button>').join('') +
-        '<span style="flex:1"></span><button class="lien" data-a="garder">Garder ' + hLabel(c.heure) + '</button></div></div>';
-    }
+    if (E.complet && c.garder)
+      h += '<div class="garde-complet" role="status">' + SVG(ICONES.alerte, 20) + '<span><b>' + hLabel(c.heure) + ' est complet</b> · gardé quand même (' + E.nb + ' autre' + (E.nb > 1 ? 's' : '') + ' réservation' + (E.nb > 1 ? 's' : '') + ')</span><button class="lien" data-a="voir-conflit">Changer</button></div>';
     if (modeEtapes() && c.date && c.heure && !E.conflit)
       h += '<div class="barre-ajout"><button class="suivant" data-a="onglet" data-v="verifier">Voir le panier et enregistrer ›</button></div>';
     return h;
@@ -408,7 +420,7 @@
     const pret = E.manque.length === 0 && !c.envoi;
     const haut = '<h2>' + ($('#recap').classList.contains('recap-etape') ? 'Panier' : 'Récapitulatif') + '</h2><div class="qui"><span>Client · </span><strong>' + esc(E.nom || '— à saisir') + '</strong>' + (c.sansTel ? ' · sans téléphone' : (E.telOk ? ' · ' + parDeux(chiffres(c.tel)) : '')) +
       '<br><span>Retrait · </span><strong>' + esc(retrait) + '</strong></div>' +
-      (E.conflit ? '<button class="alerte-recap" data-a="voir-conflit">' + SVG(ICONES.alerte, 20) + '<span><b>Créneau chargé</b> · déjà ' + E.nb + ' réservations à ' + hLabel(c.heure) + '. Toucher pour voir les autres heures.</span></button>' : '') +
+      (E.complet ? '<button class="alerte-recap rouge" data-a="voir-conflit">' + SVG(ICONES.alerte, 20) + '<span><b>Créneau complet</b> · déjà ' + E.nb + ' réservation' + (E.nb > 1 ? 's' : '') + ' à ' + hLabel(c.heure) + (c.garder ? ', gardé quand même' : '') + '. Toucher pour changer.</span></button>' : '') +
       '<div class="lignes">' + (c.panier.length ? c.panier.map((l) => '<div class="ligne' + (c.pend && c.pend.editId === l.id ? ' en-modif' : '') + '"><div class="txt"><b>' + esc((PREFIXES[l.famille_id] || '') + l.type) + '</b><span>' + l.quantite + ' ' + esc(uniteAff(l.quantite, l.unite)) + (l.options.length ? ' · ' + esc(l.options.join(', ')) : '') + '</span></div>' +
         '<button class="crayon" data-a="modif-ligne" data-v="' + l.id + '" aria-label="Modifier la ligne">' + SVG(ICONES.crayon, 22) + '</button>' +
         '<button class="corbeille" data-a="retirer" data-v="' + l.id + '" aria-label="Retirer la ligne">' + SVG(ICONES.corbeille, 22) + '</button></div>').join('') : '<div class="etiquette">Panier vide</div>') + '</div>';
@@ -482,7 +494,15 @@
     items.forEach((r) => {
       if (r.date !== jourPrec) { h += '<div class="sep-jour">' + esc(libelleDate(r.date)) + '</div>'; jourPrec = r.date; }
       const an = annulee(r), occ = L.occupe[r.id];
-      h += '<div class="resa' + (an ? ' annulee' : '') + (occ ? ' chargement' : '') + '">' +
+      if (occ) {   // en attente de Google : ligne non accessible, roue et texte
+        const ret = occ === 'retablir';
+        h += '<div class="resa attente" aria-busy="true"><div class="heure">' + hLabel(r.heure) + '</div>' +
+          '<div class="infos"><div class="nom">' + esc(r.nom) + ' <span>· ' + esc(r.telephone || 'sans téléphone') + '</span></div>' +
+          '<div class="resume">' + htmlLignes(r, '<span class="sep"> + </span>') + '</div></div>' +
+          '<span class="attente-msg' + (ret ? ' vert' : '') + '"><span class="roue' + (ret ? '' : ' rouge') + '" aria-hidden="true"></span>' + (ret ? 'Rétablissement en cours…' : 'Annulation en cours…') + '<small>envoi à Google</small></span></div>';
+        return;
+      }
+      h += '<div class="resa' + (an ? ' annulee' : '') + '">' +
         '<div class="heure">' + hLabel(r.heure) + '</div>' +
         '<div class="infos"><div class="nom">' + esc(r.nom) + ' <span>· ' + esc(r.telephone || 'sans téléphone') + '</span></div>' +
         '<div class="resume">' + htmlLignes(r, '<span class="sep"> + </span>') + '</div>' +
@@ -504,15 +524,19 @@
     $('#liste').innerHTML = h;
   }
 
+  /** Annulation ou rétablissement : la ligne reste bloquée jusqu'à la réponse de Google et la liste rechargée.
+      En cas d'échec, elle reprend son état d'avant. */
   async function actionResa(id, act, donnees, okMsg) {
     const L = S.liste;
-    L.occupe[id] = true; rendreListe();
+    L.occupe[id] = act === 'resa.retablir' ? 'retablir' : 'annuler'; rendreListe();
+    let ok = false;
     try {
       const r = await api(act, Object.assign({ id: id, employe: S.employe }, donnees || {}));
+      ok = true;
       if (okMsg) toast(okMsg + ((r.avertissements || []).length ? ' · ' + r.avertissements.join(' · ') : ''));
-    } catch (e) { toast(e.message); }
-    delete L.occupe[id];
-    await chargerListe();
+    } catch (e) { toast('Non enregistré : réessayez · ' + e.message); }
+    if (ok) await chargerListe();
+    delete L.occupe[id]; rendreListe();
   }
 
   function ouvrirModification(id) {
@@ -1028,6 +1052,7 @@
   }
 
   function rendreReglages() {
+    S.reg.demi = null;
     $('#vue').innerHTML = '<div class="entete"><h1>Réglages</h1><span class="info">Ouvert par <strong style="color:var(--encre)">' + esc(S.acces.nom) + '</strong></span></div>' +
       '<div class="grille g4" id="reg-tabs"></div><div id="reg-corps" class="reg-corps"></div>';
     rendreRegCorps();
@@ -1036,21 +1061,23 @@
   function rendreRegCorps() {
     const R = S.reg;
     if (!$('#reg-tabs')) return;
-    $('#reg-tabs').innerHTML = [['equipe', 'Équipe et statistiques'], ['acces', 'Accès et codes'], ['google', 'Google et e-mails'], ['creneaux', 'Ouverture et créneaux']]
-      .map((t) => '<button class="puce' + (R.tab === t[0] ? ' on' : '') + '" style="min-height:56px" data-a="reg-tab" data-v="' + t[0] + '">' + t[1] + '</button>').join('');
+    $('#reg-tabs').innerHTML = [['equipe', 'Équipe et statistiques', 'Employés, niveaux, réservations prises'], ['acces', 'Accès et codes', 'Droits par niveau, codes, récupération'], ['google', 'Google et e-mails', 'Agenda relié, notifications'], ['creneaux', 'Ouverture et créneaux', 'Horaires, créneaux, limite, fermetures']]
+      .map((t) => '<button class="puce reg-tab' + (R.tab === t[0] ? ' on' : '') + '" data-a="reg-tab" data-v="' + t[0] + '"><b>' + t[1] + '</b><small>' + t[2] + '</small></button>').join('');
     const el = $('#reg-corps');
     if (!R.data) { el.innerHTML = '<div class="bientot">Chargement…</div>'; return; }
     el.innerHTML = R.tab === 'equipe' ? htmlEquipe() : R.tab === 'acces' ? htmlAcces() : R.tab === 'google' ? htmlGoogle() : htmlCreneaux();
+    if (R.demi && R.tab === 'creneaux') rendreDemi(); 
   }
 
   const NIVEAUX = ['Employé', 'Intervenant', 'Gérant'];
   function htmlEquipe() {
     const R = S.reg;
     return '<section class="carte"><div class="ligne-flex"><h2 style="flex:1">Équipe</h2>' + [['semaine', 'Cette semaine'], ['mois', 'Ce mois'], ['annee', 'Cette année']].map((p) =>
-      '<button class="puce' + (R.periode === p[0] ? ' on' : '') + '" data-a="reg-periode" data-v="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>' +
+      '<button class="puce per' + (R.periode === p[0] ? ' on' : '') + '" data-a="reg-periode" data-v="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>' +
       '<div class="eq-entetes"><span style="flex:1;padding-left:60px">Nom</span><span style="width:150px">Niveau (toucher pour changer)</span><span>Réserv. prises</span><span>Personnes (plateaux)</span><span style="width:120px">Dernière prise</span><span style="width:120px"></span></div>' +
       R.equipe.map((e) => '<div class="eq-ligne' + (e.actif ? '' : ' inactif') + '"><span class="avatar" style="background:' + esc(e.couleur) + '">' + esc(e.initiales) + '</span>' +
-        '<span class="n"><b>' + esc(e.nom) + '</b><span>' + (e.actif ? 'Actif' : 'Inactif') + (e.niveau !== 'Employé' ? (e.aCode ? ' · code défini' : ' · code à choisir') : '') + '</span></span>' +
+        '<span class="n"><b>' + esc(e.nom) + '</b><span>' + (e.actif ? 'Actif' : 'Inactif') + (e.niveau !== 'Employé' ? (e.aCode ? ' · code défini' : ' · code à choisir') : '') + '</span>' +
+        '<span class="stats">' + e.reservations + ' réservation' + (e.reservations > 1 ? 's' : '') + ' · ' + e.personnes + ' pers.' + (e.derniere ? ' · dernière le ' + esc(dateCourte(e.derniere.slice(0, 10))) : '') + '</span></span>' +
         '<button class="niveau nv-' + NIVEAUX.indexOf(e.niveau) + '" data-a="reg-niveau" data-v="' + esc(e.nom) + '">' + esc(e.niveau) + '</button>' +
         '<span class="chiffre">' + e.reservations + '</span><span class="chiffre">' + e.personnes + '</span><span class="d">' + esc(e.derniere ? dateCourte(e.derniere.slice(0, 10)) : '—') + '</span>' +
         '<button class="btn" style="width:120px" data-a="reg-actif" data-v="' + esc(e.nom) + '">' + (e.actif ? 'Désactiver' : 'Réactiver') + '</button></div>').join('') +
@@ -1111,23 +1138,38 @@
       '<div class="ouv tete"><span></span><span>Matin</span><span>Après-midi</span></div>' +
       J.map((j, i) => '<div class="ouv"><span>' + j + '</span>' + [0, 1].map((k) => {
         const on = !!D.ouverture[i][k];
-        return '<div class="demi-cel' + (on ? '' : ' ferme-cel') + '"><button class="demi' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (on ? 'Ouvert' : 'Fermé') + '</button>' +
+        const resume = '<button class="demi-resume' + (on ? ' on' : '') + '" data-a="reg-demi" data-v="' + i + '|' + k + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + ' : ' + (on ? libH(H[i][k][0]) + ' à ' + libH(H[i][k][1]) : 'fermé') + '">' + (on ? libH(H[i][k][0]) + ' – ' + libH(H[i][k][1]) : 'Fermé') + '</button>';
+        return resume + '<div class="demi-cel' + (on ? '' : ' ferme-cel') + '"><button class="demi' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" aria-label="' + j + (k ? ' après-midi' : ' matin') + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (on ? 'Ouvert' : 'Fermé') + '</button>' +
           (on ? '<span class="plage">' + choix('rh-' + i + '-' + k + '-0', H[i][k][0], j + ' ' + (k ? 'après-midi' : 'matin') + ' ouverture') + '<span>à</span>' + choix('rh-' + i + '-' + k + '-1', H[i][k][1], j + ' ' + (k ? 'après-midi' : 'matin') + ' fermeture') + '</span>' : '') + '</div>';
       }).join('') + '</div>').join('') +
       '<div class="ligne-flex"><button class="btn" data-a="reg-h-copier">Mettre les horaires du lundi sur tous les jours</button></div>' +
-      '<div class="etiquette" style="font-weight:500">Les heures d’ouverture et de fermeture sont réservables. Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ».</div></section>' +
-      '<section class="carte" style="width:400px;flex-shrink:0"><h2>Fréquence des créneaux</h2><div class="etiquette">Un créneau de retrait toutes les…</div>' +
+      '<div class="etiquette" style="font-weight:500"><span class="portrait-seul">Touchez une demi-journée pour changer ses heures ou la fermer. </span>Les heures d’ouverture et de fermeture sont réservables. Les demi-journées fermées n’apparaissent plus dans « Nouvelle commande ».</div></section>' +
+      '<div class="reg-cartes"><section class="carte"><h2>Fréquence des créneaux</h2><div class="etiquette">Un créneau de retrait toutes les…</div>' +
       '<div class="grille g5">' + PAS_PERMIS.map((p) => '<button class="puce' + (Number(D.pas_creneaux) === p ? ' on' : '') + '" data-a="reg-pas" data-v="' + p + '" style="min-height:56px;padding:6px 2px"><b>' + (p === 60 ? '1 h' : p + ' min') + '</b></button>').join('') + '</div>' +
-      '<div class="etiquette" style="font-weight:500">Les réservations déjà prises gardent leur heure.</div>' +
-      '<h2 style="margin-top:8px">Écran de commande</h2><div class="etiquette">Familles par ligne (les boutons se partagent la largeur)</div>' +
+      '<div class="etiquette" style="font-weight:500">Les réservations déjà prises gardent leur heure.</div></section>' +
+      '<section class="carte limite"><h2>Limite par créneau</h2><div class="etiquette">Un créneau est complet dès…</div>' +
+      '<div class="ligne-flex"><button class="pm" data-a="reg-seuil" data-v="-1" aria-label="Moins"' + (D.seuil_alerte <= 1 ? ' disabled' : '') + '>−</button><div class="qte">' + D.seuil_alerte + '</div><button class="pm" data-a="reg-seuil" data-v="1" aria-label="Plus">+</button><span style="font-weight:600">réservation' + (D.seuil_alerte > 1 ? 's' : '') + '</span></div>' +
+      '<div class="ligne-flex" style="font-size:13px"><span class="badge complet">⚠ complet</span>dès ' + D.seuil_alerte + ' réservation' + (D.seuil_alerte > 1 ? 's' : '') + ' sur la même heure</div>' +
+      '<div class="etiquette" style="font-weight:500">On peut toujours réserver un créneau complet, après confirmation.</div></section>' +
+      '<section class="carte"><h2>Écran de commande</h2><div class="etiquette">Familles par ligne (les boutons se partagent la largeur)</div>' +
       '<div class="ligne-flex"><button class="pm" data-a="reg-fpl" data-v="-1" aria-label="Moins"' + ((D.familles_par_ligne || 7) <= 3 ? ' disabled' : '') + '>−</button><div class="qte">' + (D.familles_par_ligne || 7) + '</div><button class="pm" data-a="reg-fpl" data-v="1" aria-label="Plus"' + ((D.familles_par_ligne || 7) >= 10 ? ' disabled' : '') + '>+</button></div>' +
-      '<h2 style="margin-top:8px">Alerte de créneau</h2><div class="etiquette">Alerter quand un créneau a déjà plus de… réservations</div>' +
-      '<div class="ligne-flex"><button class="pm" data-a="reg-seuil" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.seuil_alerte + '</div><button class="pm" data-a="reg-seuil" data-v="1" aria-label="Plus">+</button></div>' +
-      '<h2 style="margin-top:8px">Fermetures exceptionnelles</h2><div class="ligne-flex">' +
+      '</section><section class="carte"><h2>Fermetures exceptionnelles</h2><div class="ligne-flex">' +
       (D.fermetures.length ? D.fermetures.slice().sort().map((d, i) => '<span class="puce-x">' + esc(libelleDate(d)) + '<button data-a="reg-ferm-suppr" data-v="' + esc(d) + '" aria-label="Retirer">' + SVG('<path d="M6 6l12 12M18 6L6 18"/>', 16) + '</button></span>').join('') : '<span class="etiquette" style="font-weight:500">Aucune.</span>') + '</div>' +
       '<div class="ligne-flex"><label for="reg-ferm" class="cache">Date</label><input id="reg-ferm" class="champ" type="date" min="' + decale(0) + '" style="flex:1"><button class="btn plein" data-a="reg-ferm-ajout">Ajouter</button></div>' +
-      '<h2 style="margin-top:8px">Clients inactifs</h2><div class="etiquette">Effacés après … mois sans réservation</div>' +
-      '<div class="ligne-flex"><button class="pm" data-a="reg-effac" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.effacement_clients_mois + '</div><button class="pm" data-a="reg-effac" data-v="1" aria-label="Plus">+</button></div></section></div>';
+      '</section><section class="carte"><h2>Clients inactifs</h2><div class="etiquette">Effacés après … mois sans réservation</div>' +
+      '<div class="ligne-flex"><button class="pm" data-a="reg-effac" data-v="-1" aria-label="Moins">−</button><div class="qte">' + D.effacement_clients_mois + '</div><button class="pm" data-a="reg-effac" data-v="1" aria-label="Plus">+</button></div></section></div></div>';
+  }
+
+  /** Portrait : une demi-journée se règle dans une petite fenêtre (ouvert/fermé et heures). */
+  function rendreDemi() {
+    const R = S.reg, D = R.data, p = R.demi.split('|').map(Number), i = p[0], k = p[1];
+    const J = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'], H = D.horaires || J.map(() => PLAGES_DEPART);
+    const on = !!D.ouverture[i][k], lab = J[i] + (k ? ' après-midi' : ' matin');
+    const choix = (b) => '<label class="etiquette" for="mh-' + b + '">' + (b ? 'Fermeture' : 'Ouverture') + '</label><select class="heure-sel" id="mh-' + b + '" data-reg-h="' + i + '-' + k + '-' + b + '">' + HEURES_REG.map((x) => '<option value="' + x + '"' + (x === H[i][k][b] ? ' selected' : '') + '>' + libH(x) + '</option>').join('') + '</select>';
+    $('#calque').innerHTML = '<div class="calque"><div class="boite demi-boite" role="dialog" aria-label="' + lab + '"><h2>' + lab + '</h2>' +
+      '<button class="demi' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-a="reg-ouv" data-v="' + i + '|' + k + '">' + (on ? 'Ouvert' : 'Fermé') + '</button>' +
+      (on ? '<div class="grille g2"><div>' + choix(0) + '</div><div>' + choix(1) + '</div></div>' : '') +
+      '<div class="actions"><button class="btn plein" data-a="reg-demi-fermer">Terminé</button></div></div></div>';
   }
 
   const HEURES_REG = (() => { const l = []; for (let t = 6 * 60; t <= 23 * 60; t += 15) l.push(hhmm(t)); return l; })();
@@ -1138,13 +1180,15 @@
   function ecrireHoraires(H, msg) {
     const D = S.reg.data;
     if (!horairesOk(H)) { toast('Horaires incohérents : la fermeture doit suivre l’ouverture, et le matin finir avant l’après-midi'); rendreRegCorps(); return; }
-    D.horaires = H; rendreRegCorps(); ecrireReglage('horaires', H, msg || 'Horaires enregistrés');
+    D.horaires = H; rendreRegCorps(); return ecrireReglage('horaires', H, msg || 'Horaires enregistrés');
   }
 
   async function actionReglages(a, v) {
     const R = S.reg, D = R.data;
     switch (a) {
-      case 'reg-tab': R.tab = v; rendreRegCorps(); return true;
+      case 'reg-tab': R.tab = v; R.demi = null; rendreRegCorps(); return true;
+      case 'reg-demi': R.demi = v; rendreDemi(); return true;
+      case 'reg-demi-fermer': R.demi = null; $('#calque').innerHTML = ''; return true;
       case 'reg-periode': R.periode = v; try { R.equipe = (await api('equipe.lister', { code: S.acces.code, periode: v })).equipe; } catch (e) { toast(e.message); } rendreRegCorps(); return true;
       case 'reg-niveau': {
         const e = R.equipe.find((x) => x.nom === v), nv = NIVEAUX[(NIVEAUX.indexOf(e.niveau) + 1) % 3];
@@ -1169,7 +1213,7 @@
       }
       case 'reg-droit': {
         const p = v.split('|'), d = JSON.parse(JSON.stringify(D.droits)); d[p[0]][p[1]] = d[p[0]][p[1]] ? 0 : 1;
-        D.droits = d; rendreRegCorps(); ecrireReglage('droits', d, 'Droits mis à jour'); return true;
+        D.droits = d; rendreRegCorps(); await ecrireReglage('droits', d, 'Droits mis à jour'); return true;
       }
       case 'reg-code': {
         const c1 = $('#reg-code1').value, c2 = $('#reg-code2').value;
@@ -1184,19 +1228,19 @@
           fenetre('<h2>Code temporaire de ' + esc(v) + '</h2><p style="font:700 40px Archivo,sans-serif;letter-spacing:8px;text-align:center;color:var(--encre)">' + esc(r.codeTemporaire) + '</p><p>Donnez-le à ' + esc(v) + ', qui pourra le changer ensuite. Il remplace son ancien code.</p><div class="actions"><button class="btn plein" data-a="cli-fermer">Fermer</button></div>');
         } catch (e) { toast(e.message); }
         return true;
-      case 'reg-recup': ecrireReglage('email_recuperation', ($('#reg-recup').value || '').trim(), 'Adresse de récupération enregistrée'); return true;
-      case 'reg-email': ecrireReglage('email_gerant', ($('#reg-email').value || '').trim(), 'Adresse de notification enregistrée'); return true;
-      case 'reg-notif': D[v] = !D[v]; rendreRegCorps(); ecrireReglage(v, D[v], D[v] ? 'Notification activée' : 'Notification désactivée'); return true;
+      case 'reg-recup': await ecrireReglage('email_recuperation', ($('#reg-recup').value || '').trim(), 'Adresse de récupération enregistrée'); return true;
+      case 'reg-email': await ecrireReglage('email_gerant', ($('#reg-email').value || '').trim(), 'Adresse de notification enregistrée'); return true;
+      case 'reg-notif': D[v] = !D[v]; rendreRegCorps(); await ecrireReglage(v, D[v], D[v] ? 'Notification activée' : 'Notification désactivée'); return true;
       case 'reg-test-agenda': try { const r = await api('test.agenda', { code: S.acces.code }); toast('Agenda « ' + r.agenda + ' » : création et suppression d’un événement réussies'); } catch (e) { toast(e.message); } return true;
       case 'reg-test-email': try { const r = await api('test.email', { code: S.acces.code }); toast('E-mail de test envoyé à ' + r.email); } catch (e) { toast(e.message); } return true;
-      case 'reg-h-copier': { const H = [0, 1, 2, 3, 4, 5, 6].map(() => JSON.parse(JSON.stringify(D.horaires[0]))); ecrireHoraires(H, 'Horaires du lundi appliqués à tous les jours'); return true; }
-      case 'reg-ouv': { const p = v.split('|').map(Number), o = D.ouverture.map((x) => x.slice()); o[p[0]][p[1]] = o[p[0]][p[1]] ? 0 : 1; D.ouverture = o; rendreRegCorps(); ecrireReglage('ouverture', o, 'Horaires enregistrés'); return true; }
-      case 'reg-pas': { const n = Number(v); D.pas_creneaux = n; rendreRegCorps(); ecrireReglage('pas_creneaux', n, 'Un créneau toutes les ' + (n === 60 ? 'heures' : n + ' minutes')); return true; }
-      case 'reg-fpl': { const n = Math.min(10, Math.max(3, (D.familles_par_ligne || 7) + Number(v))); D.familles_par_ligne = n; rendreRegCorps(); ecrireReglage('familles_par_ligne', n, n + ' familles par ligne'); return true; }
-      case 'reg-seuil': { const n = Math.max(1, D.seuil_alerte + Number(v)); D.seuil_alerte = n; rendreRegCorps(); ecrireReglage('seuil_alerte', n, 'Alerte au-delà de ' + n + ' réservations'); return true; }
-      case 'reg-effac': { const n = Math.min(60, Math.max(3, D.effacement_clients_mois + Number(v))); D.effacement_clients_mois = n; rendreRegCorps(); ecrireReglage('effacement_clients_mois', n, 'Effacement après ' + n + ' mois'); return true; }
-      case 'reg-ferm-ajout': { const d = $('#reg-ferm').value; if (!d || D.fermetures.indexOf(d) >= 0) return true; D.fermetures = D.fermetures.concat([d]); rendreRegCorps(); ecrireReglage('fermetures', D.fermetures, 'Fermeture ajoutée'); return true; }
-      case 'reg-ferm-suppr': D.fermetures = D.fermetures.filter((x) => x !== v); rendreRegCorps(); ecrireReglage('fermetures', D.fermetures, 'Fermeture retirée'); return true;
+      case 'reg-h-copier': { const H = [0, 1, 2, 3, 4, 5, 6].map(() => JSON.parse(JSON.stringify(D.horaires[0]))); await ecrireHoraires(H, 'Horaires du lundi appliqués à tous les jours'); return true; }
+      case 'reg-ouv': { const p = v.split('|').map(Number), o = D.ouverture.map((x) => x.slice()); o[p[0]][p[1]] = o[p[0]][p[1]] ? 0 : 1; D.ouverture = o; rendreRegCorps(); await ecrireReglage('ouverture', o, 'Horaires enregistrés'); return true; }
+      case 'reg-pas': { const n = Number(v); D.pas_creneaux = n; rendreRegCorps(); await ecrireReglage('pas_creneaux', n, 'Un créneau toutes les ' + (n === 60 ? 'heures' : n + ' minutes')); return true; }
+      case 'reg-fpl': { const n = Math.min(10, Math.max(3, (D.familles_par_ligne || 7) + Number(v))); D.familles_par_ligne = n; rendreRegCorps(); await ecrireReglage('familles_par_ligne', n, n + ' familles par ligne'); return true; }
+      case 'reg-seuil': { const n = Math.max(1, D.seuil_alerte + Number(v)); D.seuil_alerte = n; rendreRegCorps(); await ecrireReglage('seuil_alerte', n, 'Limite : ' + n + ' réservation' + (n > 1 ? 's' : '') + ' par créneau'); return true; }
+      case 'reg-effac': { const n = Math.min(60, Math.max(3, D.effacement_clients_mois + Number(v))); D.effacement_clients_mois = n; rendreRegCorps(); await ecrireReglage('effacement_clients_mois', n, 'Effacement après ' + n + ' mois'); return true; }
+      case 'reg-ferm-ajout': { const d = $('#reg-ferm').value; if (!d || D.fermetures.indexOf(d) >= 0) return true; D.fermetures = D.fermetures.concat([d]); rendreRegCorps(); await ecrireReglage('fermetures', D.fermetures, 'Fermeture ajoutée'); return true; }
+      case 'reg-ferm-suppr': D.fermetures = D.fermetures.filter((x) => x !== v); rendreRegCorps(); await ecrireReglage('fermetures', D.fermetures, 'Fermeture retirée'); return true;
     }
     return false;
   }
@@ -1321,14 +1365,14 @@
   function action(a, v, el) {
     const c = S.cmd;
     if (a.indexOf('cat-') === 0 && actionCatalogue(a, v, el)) return;
-    if (a.indexOf('reg-') === 0) { actionReglages(a, v); return; }
+    if (a.indexOf('reg-') === 0) return actionReglages(a, v);
     if (a === 'v-touche') { toucheVerrou(v); return; }
     if (a === 'v-retour') { S.verrou = null; $('#calque').innerHTML = ''; S.vue = 'nouvelle'; rendre(); return; }
     if (a === 'v-premier-choix') { S.verrou.mode = 'premier-choix'; S.verrou.msg = ''; rendreVerrou(); return; }
     if (a === 'v-premier') { Object.assign(S.verrou, { mode: 'premier-code', premier: v, saisie: '', msg: '' }); rendreVerrou(); return; }
     if (a === 'v-oublie') {
       msgVerrou('Envoi…', true);
-      api('code.oublie').then((r) => msgVerrou('Code temporaire envoyé à ' + r.email + ' (valable 1 heure)', true)).catch((e) => msgVerrou(e.message));
+      return api('code.oublie').then((r) => msgVerrou('Code temporaire envoyé à ' + r.email + ' (valable 1 heure)', true)).catch((e) => msgVerrou(e.message));
       return;
     }
     switch (a) {
@@ -1339,8 +1383,8 @@
         if (v === 'nouvelle') { if (c.editId) S.cmd = commandeVide(); S.employe = ''; } if (v !== S.vue) { S.acces = null; S.cat = null; S.reg.data = null; S.verrou = null; } S.vue = v; rendre(); break;
       case 'abandonner': S.cmd = commandeVide(); S.vue = 'reservations'; rendre(); break;
       case 'retour-liste': $('#calque').innerHTML = ''; S.vue = 'reservations'; rendre(); break;
-      case 'rafraichir': if (S.vue === 'production') chargerProd(); else chargerListe(); break;
-      case 'filtre': S.liste.filtre = v; S.liste.items = []; S.liste.confirm = null; chargerListe(); break;
+      case 'rafraichir': return S.vue === 'production' ? chargerProd() : chargerListe();
+      case 'filtre': S.liste.filtre = v; S.liste.items = []; S.liste.confirm = null; return chargerListe();
       case 'statut': {
         const r = S.liste.items.find((x) => x.id === v); if (!r) break;
         const avant = r.statut; r.statut = STATUTS[(STATUTS.indexOf(r.statut) + 1) % STATUTS.length]; rendreListe();
@@ -1359,14 +1403,14 @@
         actionResa(v, 'resa.retablir', {}, 'Réservation rétablie'); break;
       case 'cli-nouveau': ouvrirFormClient(false); break;
       case 'cli-modifier': ouvrirFormClient(true); break;
-      case 'cli-enregistrer': enregistrerClient(); break;
+      case 'cli-enregistrer': return enregistrerClient();
       case 'cli-effacer': demanderEffacement(); break;
-      case 'cli-effacer-oui': effacerClient(); break;
+      case 'cli-effacer-oui': return effacerClient();
       case 'cli-importer': ouvrirImport(); break;
-      case 'cli-import-ok': confirmerImport(); break;
+      case 'cli-import-ok': return confirmerImport();
       case 'cli-fermer': fermer(); break;
       case 'cli-tri': S.cli.tri = v; rendreClientsListe(); break;
-      case 'cli-choisir': S.cli.info = ''; chargerFiche(v); break;
+      case 'cli-choisir': S.cli.info = ''; return chargerFiche(v);
       case 'cli-voir-effaces': S.cli.effaces = true; S.cli.bandeauVu = true; S.cli.q = ''; if ($('#cq')) $('#cq').value = ''; rendreClientsListe(); break;
       case 'cli-effaces-off': S.cli.effaces = false; rendreClientsListe(); break;
       case 'cli-bandeau-ok': S.cli.bandeauVu = true; rendreClientsListe(); break;
@@ -1376,7 +1420,7 @@
         S.cmd.suggestions = [S.cmd.client]; S.cmd.tel = chiffres(f.telephone); S.cmd.sansTel = !S.cmd.tel; S.cmd.onglet = 'panier';
         S.acces = null; S.vue = 'nouvelle'; rendre(); break;
       }
-      case 'prod-jour': S.prod.date = v; S.prod.data = null; chargerProd(); break;
+      case 'prod-jour': S.prod.date = v; S.prod.data = null; return chargerProd();
       case 'voir-resa': S.liste.q = v; S.liste.filtre = 'avenir'; S.liste.items = []; S.vue = 'reservations'; rendre(); break;
       case 'changer-employe': S.acces = null; S.cat = null; S.verrou = null; S.employe = ''; localStorage.removeItem('ilbanco.employe'); rendre(); break;
       case 'choisir-employe': S.employe = v; localStorage.setItem('ilbanco.employe', v); $('#calque').innerHTML = ''; rendre(); break;
@@ -1386,7 +1430,7 @@
       case 'suivante': $('#calque').innerHTML = ''; rendreNouvelle(); break;
       case 'onglet': c.onglet = v; rendreOnglets(); rendreTravail(); break;
       case 'sans-tel': c.sansTel = !c.sansTel; c.tel = ''; c.client = null; c.suggestions = []; rendreColClient(); if (!c.sansTel && (c.nom || '').trim().length >= 2) chercherClients('nom'); majPartielle(); break;
-      case 'vide-oui': $('#calque').innerHTML = ''; c.confirmeVide = true; enregistrer(); break;
+      case 'vide-oui': $('#calque').innerHTML = ''; c.confirmeVide = true; return enregistrer();
       case 'vide-non': $('#calque').innerHTML = ''; break;
       case 'touche': {
         c.sansTel = false;
@@ -1399,9 +1443,14 @@
         c.client = s; c.tel = chiffres(s.telephone); c.sansTel = !c.tel; c.nom = ''; rendreTravail(); majPartielle(); break;
       }
       case 'jour': choisirDate(v, false); break;
-      case 'heure': c.heure = v; c.garder = false; rendreTravail(); majPartielle(); signalerConflit(); break;
-      case 'voir-conflit': c.onglet = 'retrait'; rendreTravail(); majPartielle(); { const b = $('#bandeau-conflit'); if (b) { b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); b.classList.remove('secoue'); void b.offsetWidth; b.classList.add('secoue'); } } break;
-      case 'garder': c.garder = true; rendreTravail(); majPartielle(); break;
+      case 'heure':
+        // créneau complet : on demande d'abord, l'heure n'est choisie qu'après confirmation
+        if (c.compteDate === c.date && compteDe(v) >= S.donnees.reglages.seuil_alerte) { if (navigator.vibrate) { try { navigator.vibrate([60, 50, 60]); } catch (er) { /* ignoré */ } } ouvrirComplet(v); break; }
+        c.heure = v; c.garder = false; rendreTravail(); majPartielle(); break;
+      case 'complet-alt': $('#calque').innerHTML = ''; c.heure = v; c.garder = false; c.alerteVue = null; rendreTravail(); majPartielle(); break;
+      case 'complet-garder': $('#calque').innerHTML = ''; c.heure = v; c.garder = true; c.alerteVue = c.date + ' ' + v; rendreTravail(); majPartielle(); break;
+      case 'complet-autre': $('#calque').innerHTML = ''; if (etat().conflit) c.heure = null; c.onglet = 'retrait'; rendreOnglets(); rendreTravail(); majPartielle(); break;
+      case 'voir-conflit': c.onglet = 'retrait'; rendreOnglets(); rendreTravail(); majPartielle(); ouvrirComplet(c.heure); break;
       case 'famille': c.fam = v; c.pend = null; rendreTravail(); break;
       case 'type': {
         const f = famille(c.fam), t = f.types[Number(v)];
@@ -1459,7 +1508,7 @@
         break;
       }
       case 'annuler-modif': c.pend = null; rendreTravail(); majPartielle(); break;
-      case 'enregistrer': enregistrer(); break;
+      case 'enregistrer': return enregistrer();
       case 'installer-lien': {
         let u; try { u = new URL(($('#lien-install').value || '').trim()); } catch (e) { toast('Lien non reconnu'); break; }
         const a2 = u.searchParams.get('api'), k2 = u.searchParams.get('cle');
@@ -1471,11 +1520,27 @@
     }
   }
 
+  /* Opérations qui attendent le serveur : les autres boutons sont bloqués jusqu'à la réponse,
+     pour éviter les touches répétées. Le bouton touché montre une roue. */
+  let verrouGlobal = 0;
+  function verrouiller(p, el) {
+    verrouGlobal++;
+    document.body.classList.add('occupe');
+    if (el && el.isConnected) el.classList.add('en-cours');
+    const fin = () => {
+      verrouGlobal = Math.max(0, verrouGlobal - 1);
+      if (!verrouGlobal) { document.body.classList.remove('occupe'); $$('.en-cours').forEach((x) => x.classList.remove('en-cours')); }
+    };
+    p.then(fin, fin);
+  }
+  window.ILBANCO_occupe = () => verrouGlobal;
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-a]');
+    if (verrouGlobal) { if (el) { e.preventDefault(); e.stopPropagation(); } return; }
     if (!el || el.disabled) return;
-    action(el.dataset.a, el.dataset.v, el);
-  });
+    const p = action(el.dataset.a, el.dataset.v, el);
+    if (p && typeof p.then === 'function') verrouiller(p, el);
+  }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     if (e.target.id === 'cat-ajout') { e.preventDefault(); validerAjoutCat(); }
@@ -1492,7 +1557,7 @@
     if (e.target.dataset && e.target.dataset.regH && S.reg && S.reg.data) {
       const [i, k, b] = e.target.dataset.regH.split('-').map(Number);
       const H = JSON.parse(JSON.stringify(S.reg.data.horaires)); H[i][k][b] = e.target.value;
-      ecrireHoraires(H); return;
+      const pr = ecrireHoraires(H); if (pr) verrouiller(pr, e.target); return;
     }
     if (e.target.id === 'cat-nom') { const f = famCat(); if (f && e.target.value.trim()) { f.nom = e.target.value.trim(); catChange(true); } return; }
     if (e.target.classList.contains('cat-type-nom')) { const f = famCat(), t = f && f.types[+e.target.dataset.i]; if (t && e.target.value.trim()) { t.nom = e.target.value.trim(); catChange(false); } return; }

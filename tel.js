@@ -125,7 +125,9 @@
 
   function rendre() {
     const el = $('#tel');
-    if (!CFG) { el.innerHTML = '<div class="vide-ecran"><img src="icons/icon-192.png?v=2" alt="" width="72" height="72"><h1>Il Banco · Réservations</h1><p>Ce téléphone n’est pas encore relié à la boutique. Ouvrez le lien d’installation « téléphone » reçu du gérant.</p></div>'; return; }
+    if (!CFG) { el.innerHTML = '<div class="vide-ecran"><img src="icons/icon-192.png?v=2" alt="" width="72" height="72"><h1>Il Banco · Réservations</h1><p>Ce téléphone n’est pas encore relié à la boutique. Collez ici le lien d’installation « téléphone » reçu du gérant.</p>' +
+      '<label for="lien" class="cache">Lien d’installation</label><input id="lien" class="champ-lien" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/tel.html?api=…&cle=…">' +
+      '<button class="btn plein" data-a="installer">Relier ce téléphone</button></div>'; return; }
     if (S.vue === 'detail') return rendreDetail();
     if (S.vue === 'recherche') return rendreRecherche();
     rendreListe();
@@ -245,6 +247,14 @@
   /* ---------- Actions ---------- */
   async function action(a, v) {
     switch (a) {
+      case 'installer': {
+        // sur iPhone, l'appli de l'écran d'accueil ne voit pas toujours ce que Safari a enregistré : on recolle le lien ici
+        let u; try { u = new URL(($('#lien').value || '').trim()); } catch (e) { toast('Lien non reconnu'); return; }
+        const a2 = u.searchParams.get('api'), k2 = u.searchParams.get('cle');
+        if (!a2 || !k2) { toast('Le lien doit contenir api= et cle='); return; }
+        localStorage.setItem(CFG_CLE, JSON.stringify({ api: a2, cle: k2 }));
+        location.reload(); return;
+      }
       case 'jour': S.jour = v; rendre(); return;
       case 'ouvrir': S.sel = v; S.noteEdit = null; S.vue = 'detail'; window.scrollTo(0, 0); rendre(); return;
       case 'retour': S.vue = S.vue === 'detail' && S.depuisRecherche ? 'recherche' : 'liste'; S.noteEdit = null; rendre(); return;

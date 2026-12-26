@@ -125,3 +125,6 @@ body.occupe [data-a]:not(.en-cours){opacity:.45;transition:opacity .12s .2s}
 @media (prefers-reduced-motion:reduce){.roue,.en-cours::after,.points.verif span{animation:none}}
 .bloc.petit{display:block}
 .pied .lien{min-height:0;padding:0;display:inline;font-size:13px}
+
+.champ-lien{width:100%;min-height:52px;border-radius:14px;border:2px solid var(--bord);background:#fff;padding:0 14px;font-size:16px}
+.vide-ecran .btn{width:100%}

@@ -1,6 +1,6 @@
 /* Il Banco by Salute! — service worker : garde l'interface en cache, jamais les données. */
-const VERSION = 'ilbanco-test-v1.32';
-const FICHIERS = ['./', 'index.html', 'style.css?v=1.32', 'app.js?v=1.32', 'manifest.json', 'tel.html', 'tel.css?v=1.32', 'tel.js?v=1.32', 'manifest-tel.json', 'icons/icon-192.png?v=2', 'icons/icon-512.png?v=2', 'icons/apple-touch-icon.png?v=2', 'icons/icon-maskable-192.png?v=2', 'icons/icon-maskable-512.png?v=2', 'icons/favicon-48.png?v=2'];
+const VERSION = 'ilbanco-test-v1.33';
+const FICHIERS = ['./', 'index.html', 'style.css?v=1.33', 'app.js?v=1.33', 'manifest.json', 'tel.html', 'tel.css?v=1.33', 'tel.js?v=1.33', 'manifest-tel.json', 'icons/icon-192.png?v=2', 'icons/icon-512.png?v=2', 'icons/apple-touch-icon.png?v=2', 'icons/icon-maskable-192.png?v=2', 'icons/icon-maskable-512.png?v=2', 'icons/favicon-48.png?v=2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS.map((f) => new Request(f, { cache: 'no-store' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== VERSION && x.indexOf('ilbanco-test-v') === 0).map((x) => caches.delete(x)))).then(() => self.clients.claim()));

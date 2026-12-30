@@ -147,7 +147,7 @@
   /** Unité accordée : « 2 plats entiers », « 3 demies », « 1 carton de 6 », « 12 pers. » */
   function uniteAff(q, u) {
     u = String(u || '');
-    if (Number(q) <= 1 || u === 'pers.') return u;
+    if (Number(q) <= 1 || /^(pers\.|g|kg|gr|ml|cl)$/i.test(u)) return u;
     let fini = false;
     return u.split(' ').map((m) => { if (m === 'de' || m === 'd’' || /^\d/.test(m)) fini = true; return fini || /[sxz.]$/.test(m) ? m : m + 's'; }).join(' ');
   }
@@ -216,7 +216,7 @@
       '<button class="btn plein" data-a="encours-continuer">Continuer</button></div></div></div>';
   }
 
-  const VERSION_APPLI = '1.32 TEST';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
+  const VERSION_APPLI = '1.33 TEST';   // affichée en bas du menu : permet de vérifier qu'une tablette a bien la dernière version
 
   /* ---------------- Rendu : vues ---------------- */
   function rendre() {

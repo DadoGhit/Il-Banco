@@ -3,7 +3,7 @@
    Avec le code d'un Gérant ou d'un Intervenant : tout est visible, appel, note, annulation. */
 (function () {
   'use strict';
-  const VERSION_APPLI = '1.32';
+  const VERSION_APPLI = '1.33';
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const pad = (n) => ('0' + n).slice(-2);

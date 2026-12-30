@@ -758,7 +758,7 @@ body.occupe #app [data-a]:not(.en-cours), body.occupe #calque [data-a]:not(.en-c
   #filtres .puce:last-child{grid-column:span 2}
 }
 
-/* v1.32 · demandes du site */
+/* v1.33 · demandes du site */
 .rail .nav{position:relative}
 .nav-nb{position:absolute;top:6px;right:14px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#C4412A;color:#fff;font:700 14px/24px Inter,sans-serif;text-align:center}
 .dem-aide{margin:0;font-size:16px;line-height:1.4;max-width:900px}
